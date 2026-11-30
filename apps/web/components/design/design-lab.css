@@ -2,7 +2,7 @@
 .sb-design-lab{max-width:1370px;width:100%;margin:0 auto;padding:clamp(24px,4vw,56px) clamp(16px,4vw,52px) 90px;color:var(--foreground)}
 .sb-lab-intro{max-width:780px;padding-bottom:30px}
 .sb-lab-eyebrow{font:700 10px/1.5 ui-monospace,monospace;letter-spacing:.15em;color:var(--accent);margin-bottom:16px}
-.sb-lab-intro h1{font-size:clamp(33px,4.8vw,64px);line-height:1.08;letter-spacing:-.055em;margin:0 0 18px;font-weight:700}
+.sb-lab-intro h1{font-size:clamp(33px,4.8vw,64px);line-height:1.08;letter-spacing:-.045em;margin:0 0 18px;font-weight:400}
 .sb-lab-intro h1 em{font-style:normal;color:var(--accent)}
 .sb-lab-intro>p{font-size:15px;line-height:1.65;color:var(--muted);max-width:700px}
 .sb-lab-meta{display:flex;flex-wrap:wrap;gap:14px;align-items:center;color:var(--muted);font-size:12px;margin-top:24px}
@@ -17,7 +17,7 @@
 .sb-lab-column-head div:last-child{color:var(--accent)}
 .sb-lab-family{margin:0 0 34px}
 .sb-lab-family-heading{margin-bottom:12px}
-.sb-lab-family-heading h2{font-size:22px;letter-spacing:-.025em;margin:0 0 3px}
+.sb-lab-family-heading h2{font-size:22px;font-weight:400;letter-spacing:-.025em;margin:0 0 3px}
 .sb-lab-family-heading p{font-size:12px;margin:0;color:var(--muted)}
 .sb-lab-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .sb-lab-frame{border:1px solid var(--border);border-radius:20px;background:var(--surface);min-width:0;overflow:hidden}
@@ -43,7 +43,35 @@
 .sb-lab-proposed .sb-lab-frame-label{color:var(--sb-ui-ink);border-color:var(--sb-ui-line)}
 .sb-lab-proposed .sb-lab-card-copy,.sb-lab-proposed .sb-lab-tab-copy,.sb-lab-proposed .sb-lab-help{color:var(--sb-ui-ink);opacity:.75}
 .sb-lab-drawer-proposed{border-radius:26px 0 0 26px;background:var(--sb-ui-surface);color:var(--sb-ui-ink)}
-@media(max-width:900px){.sb-lab-palette{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Design Language Foundations section */
+.sb-lab-foundations{margin:48px 0 28px;padding-top:36px;border-top:1px solid var(--separator)}
+.sb-lab-foundations-head{max-width:740px;margin-bottom:26px}
+.sb-lab-foundations-head h2{font-size:clamp(28px,3.2vw,42px);font-weight:400;letter-spacing:-.035em;margin:0 0 10px;color:var(--foreground)}
+.sb-lab-foundations-head p{margin:0;font-size:14px;line-height:1.65;color:var(--muted)}
+.sb-lab-foundations-head code{font-family:ui-monospace,monospace;font-size:12px;color:var(--foreground)}
+.sb-lab-foundations-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.sb-lab-rule-block{border:1px solid var(--border);border-radius:20px;background:var(--sb-ui-surface);padding:20px 22px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.sb-lab-rule-label{font:700 10px/1.4 ui-monospace,monospace;letter-spacing:.1em;color:var(--accent)}
+.sb-lab-type-specimen{display:flex;flex-direction:column;gap:8px}
+.sb-lab-kicker-sample{font:700 10px/1.4 ui-monospace,monospace;letter-spacing:.14em;color:var(--accent)}
+.sb-lab-display-sample{margin:0;font-size:clamp(28px,3vw,38px);font-weight:400;line-height:1.06;letter-spacing:-.04em;color:var(--sb-ui-ink)}
+.sb-lab-display-sample em{font-style:normal;color:var(--accent)}
+.sb-lab-h2-sample{margin:0;font-size:21px;font-weight:400;letter-spacing:-.025em;color:var(--sb-ui-ink)}
+.sb-lab-body-sample{margin:0;font-size:13px;line-height:1.6;color:var(--muted)}
+.sb-lab-geo-list{display:flex;flex-direction:column;gap:10px}
+.sb-lab-geo-row{display:flex;align-items:center;gap:12px}
+.sb-lab-geo-chip{width:34px;height:24px;flex:0 0 34px;background:var(--sb-ui-field);border:1px solid var(--sb-ui-line)}
+.sb-lab-geo-row strong{font-size:13px;color:var(--sb-ui-ink)}
+.sb-lab-geo-row small{font:11px ui-monospace,monospace;color:var(--muted);margin-left:6px}
+.sb-lab-geo-row p{margin:2px 0 0;font-size:12px;color:var(--muted)}
+.sb-lab-surface-compare{display:flex;flex-direction:column;gap:14px}
+.sb-lab-editorial-demo{display:flex;flex-direction:column;gap:6px}
+.sb-lab-hairline-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;color:var(--sb-ui-ink)}
+.sb-lab-hairline-row small{color:var(--muted)}
+.sb-lab-sfx-bar{display:flex;flex-direction:column;gap:10px;padding-top:10px;border-top:1px solid var(--separator)}
+
+@media(max-width:900px){.sb-lab-palette{grid-template-columns:repeat(3,minmax(0,1fr))}.sb-lab-foundations-grid{grid-template-columns:1fr}}
 @media(max-width:680px){
  .sb-design-lab{padding:28px 14px 70px}
  .sb-lab-palette{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:32px}
@@ -51,8 +79,6 @@
  .sb-lab-pair{grid-template-columns:1fr;gap:10px}
  .sb-lab-stage{padding:18px;min-height:120px}
 }
-
-
 
 /* Experiment 003: border-only components, warm white light surfaces,
  * and a shadow-free header with a fine bottom border. No global theme is mutated. */
@@ -84,4 +110,3 @@
  content:"";display:inline-block;width:7px;height:7px;border-radius:50%;
  background:var(--sb-ui-coral);margin-right:7px;vertical-align:1px;
 }
-
