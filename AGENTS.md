@@ -9,9 +9,11 @@
 4. [ADR-003](docs/architecture/adr-003-agent-native-platform.md) — OAuth-linked ChatGPT/Claude MCP, player/creator dashboard, admin, Neon backend, Vercel frontend.
 5. [ADR-004](docs/architecture/adr-004-approved-game-frameworks.md) — pinned KAPLAY first candidate, Phaser 4 later, optional PixiJS, versioned game manifest/host lifecycle.
 6. [ADR-005](docs/architecture/adr-005-manual-source-ingestion.md) — Paste Code private source-only draft, shared secure ingestion, no unvalidated execution.
+7. [Design Language & Aesthetic Constitution](docs/design/design-language.md) — mandatory UI/UX rules (HeroUI v3, border-first shadow-free surfaces, lighter `400` display weights, semi-rounded vs. pill balance, open editorial vs. functional cards, unified `slopboy-components.css`, motion & muteable procedural SFX). Always inspect `/labs/design-system` before modifying UI.
 
 ## Product decisions not to accidentally regress
 - The new Slopboy UI is canonical and V1 is under `/legacy`.
+- **UI & Design System:** follow [docs/design/design-language.md](docs/design/design-language.md) and `/labs/design-system`. Use native HeroUI v3 components styled through `apps/web/app/v2/slopboy-theme.css` and `apps/web/app/v2/slopboy-components.css`; keep surfaces border-first and shadow-free, headers semi-glassy without `box-shadow`, display headings at refined `400` weight, and avoid inventing duplicate page-local button/input/card classes.
 - New game URLs use **immutable server-issued UUID game IDs**, never game title/slug. Versioned immutable revision IDs and ownership are distinct from cover/title.
 - AI creates games using approved **game framework templates**, not standalone HTML/CSS/JS websites; manual Paste Code and OAuth MCP share the same source ingestion, build and safety checks.
 - Games are **private by default**. Explicit friend permissions and separately reviewed public release; no untrusted game code executing in privileged Next, Neon, CI or MCP contexts. A private draft is not automatically safe to preview.

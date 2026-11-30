@@ -4,6 +4,7 @@ import {useState} from 'react';
 import {Alert,Button,Card,Checkbox,Chip,Drawer,Input,Label,Spinner,Tabs,TextField} from '@heroui/react';
 import {useV2Theme} from '../v2/V2AppShell';
 import dynamic from 'next/dynamic';
+import DesignFoundationsLab from './DesignFoundationsLab';
 import './design-lab.css';
 
 /* The extended overlay showcase is intentionally client-only: native HeroUI
@@ -204,6 +205,7 @@ export default function DesignSystemLab(){
       </div>
     </section>)}
     <BatchTwoLab theme={theme}/>
+    <DesignFoundationsLab theme={theme} onAction={setLastAction}/>
     <div className="sb-lab-action-status" aria-live="polite">
       {lastAction || 'Click any action to inspect real component feedback. No account or game data is changed.'}
     </div>
