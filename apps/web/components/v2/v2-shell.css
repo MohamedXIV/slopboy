@@ -13,7 +13,9 @@
   position: sticky;
   top: 0;
   z-index: 20;
-  background: var(--sb-top);
+  background: color-mix(in srgb, var(--sb-top) 86%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--sb-header-line, var(--sb-line));
   box-shadow: none;
 }
