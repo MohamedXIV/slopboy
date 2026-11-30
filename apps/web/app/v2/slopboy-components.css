@@ -30,45 +30,26 @@
   --sb-ui-coral-ink: #1c2420;
 }
 @layer components {
-  :is(.sb-heroui-live, .sb-heroui-preview) .button,
-  :is(.sb-heroui-live, .sb-heroui-preview) a.button.link {
+  :is(.sb-heroui-live, .sb-heroui-preview) .button {
     font-family: var(--sb-font-ui);
     font-weight: 600;
     border-radius: 9999px;
-    text-decoration: none;
-    transition: background-color .15s, box-shadow .15s, transform .15s, color .15s, border-color .15s;
+    transition: background-color .15s, border-color .15s, color .15s;
   }
-  :is(.sb-heroui-live, .sb-heroui-preview) a.button.link:hover {
-    text-decoration: none;
-  }
-  :is(.sb-heroui-live, .sb-heroui-preview) .button--primary,
-  :is(.sb-heroui-live, .sb-heroui-preview) a.button--primary.link {
+  :is(.sb-heroui-live, .sb-heroui-preview) .button--primary {
     --button-bg: var(--sb-ui-primary);
     --button-fg: var(--sb-ui-on-primary);
     background: var(--sb-ui-primary);
     color: var(--sb-ui-on-primary);
-    box-shadow: 0 4px 12px rgb(0 0 0 / .13);
+    box-shadow: none;
   }
-  :is(.sb-heroui-live, .sb-heroui-preview) .button--primary:hover,
-  :is(.sb-heroui-live, .sb-heroui-preview) a.button--primary.link:hover {
-    filter: brightness(1.07);
-    color: var(--sb-ui-on-primary);
-  }
-  :is(.sb-heroui-live, .sb-heroui-preview) .button--secondary,
-  :is(.sb-heroui-live, .sb-heroui-preview) a.button--secondary.link {
+  :is(.sb-heroui-live, .sb-heroui-preview) .button--primary:hover { filter: brightness(1.07); }
+  :is(.sb-heroui-live, .sb-heroui-preview) .button--secondary {
     background: var(--sb-ui-soft);
     color: var(--sb-ui-ink);
     border-color: var(--sb-ui-line);
   }
-  :is(.sb-heroui-live, .sb-heroui-preview) .button--outline,
-  :is(.sb-heroui-live, .sb-heroui-preview) a.button--outline.link {
-    border-color: var(--sb-ui-line);
-    color: var(--sb-ui-ink);
-  }
-  :is(.sb-heroui-live, .sb-heroui-preview) .button--ghost,
-  :is(.sb-heroui-live, .sb-heroui-preview) a.button--ghost.link {
-    color: var(--sb-ui-ink);
-  }
+  :is(.sb-heroui-live, .sb-heroui-preview) .button--outline { border-color: var(--sb-ui-line); color: var(--sb-ui-ink); }
   :is(.sb-heroui-live, .sb-heroui-preview) .input {
     background: var(--sb-ui-field);
     color: var(--sb-ui-ink);
@@ -128,7 +109,26 @@
   :is(.sb-heroui-live, .sb-heroui-preview) .field-error { color: var(--danger); }
   .sb-heroui-preview :is(.select,.textfield,.radio-group) [data-slot='label'] { color: var(--sb-ui-ink); }
 }
+
+/* Unlayered bridge so HeroUI Link (.link) rendered with buttonVariants keeps button contrast everywhere. */
+:is(.sb-heroui-live, .sb-heroui-preview) a.button.link,
+:is(.sb-heroui-live, .sb-heroui-preview) a.button.link:hover {
+  text-decoration: none;
+}
+:is(.sb-heroui-live, .sb-heroui-preview) a.button--primary.link,
+:is(.sb-heroui-live, .sb-heroui-preview) a.button--primary.link:hover {
+  --link: var(--sb-ui-on-primary);
+  --color-link: var(--sb-ui-on-primary);
+  color: var(--sb-ui-on-primary);
+}
+:is(.sb-heroui-live, .sb-heroui-preview) a.button--secondary.link,
+:is(.sb-heroui-live, .sb-heroui-preview) a.button--outline.link,
+:is(.sb-heroui-live, .sb-heroui-preview) a.button--ghost.link {
+  --link: var(--sb-ui-ink);
+  --color-link: var(--sb-ui-ink);
+  color: var(--sb-ui-ink);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  :is(.sb-heroui-live, .sb-heroui-preview) .button,
-  :is(.sb-heroui-live, .sb-heroui-preview) a.button.link { transition: none; }
+  :is(.sb-heroui-live, .sb-heroui-preview) .button { transition: none; }
 }
