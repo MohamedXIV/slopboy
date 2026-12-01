@@ -70,7 +70,7 @@ export default function V2AppShell({children}:{children:ReactNode}){
           </Link>
           <span className="sb-v2-header-descriptor">IMAGINARY HANDHELDS · REAL TINY GAMES</span>
           <nav className="sb-v2-nav" aria-label="Slopboy navigation">
-            <V2ActionLink href="/" size="sm" variant={onDevices?'secondary':'ghost'}
+            <V2ActionLink href="/devices" size="sm" variant={onDevices?'secondary':'ghost'}
               ariaCurrent={onDevices?'page':undefined}>Devices</V2ActionLink>
             <V2ActionLink href="/library" size="sm" variant={onLibrary?'secondary':'ghost'}
               ariaCurrent={onLibrary?'page':undefined}>My library</V2ActionLink>
