@@ -4,7 +4,7 @@
 
 ## Essential reading, in order
 1. [ROADMAP.md](ROADMAP.md) — current active Sprint, milestone gates, issue dependencies. Issue #77's integration gate is complete and its PR is merged. Check current claims, PR base and blockers before accepting a task.
-2. [docs/product/long-term-vision.md](docs/product/long-term-vision.md) — future progression/economy, rich assets, multiplayer, social discovery, governance, device power/UX. **Preserve extension seams, but do not implement deferred Epics.**
+2. [docs/product/long-term-vision.md](docs/product/long-term-vision.md) — future progression/economy, multi-generation handheld evolution, `/devices` locker, rich assets, multiplayer, social discovery, governance, device power/UX. **Preserve extension seams, but do not implement deferred Epics.**
 3. [ADR-002](docs/architecture/adr-002-production-cutover.md) — canonical paths, UUIDs, /legacy and guest-save migration.
 4. [ADR-003](docs/architecture/adr-003-agent-native-platform.md) — OAuth-linked ChatGPT/Claude MCP, player/creator dashboard, admin, Neon backend, Vercel frontend.
 5. [ADR-004](docs/architecture/adr-004-approved-game-frameworks.md) — pinned KAPLAY first candidate, Phaser 4 later, optional PixiJS, versioned game manifest/host lifecycle.
@@ -17,7 +17,8 @@
 - New game URLs use **immutable server-issued UUID game IDs**, never game title/slug. Versioned immutable revision IDs and ownership are distinct from cover/title.
 - AI creates games using approved **game framework templates**, not standalone HTML/CSS/JS websites; manual Paste Code and OAuth MCP share the same source ingestion, build and safety checks.
 - Games are **private by default**. Explicit friend permissions and separately reviewed public release; no untrusted game code executing in privileged Next, Neon, CI or MCP contexts. A private draft is not automatically safe to preview.
-- Device emulator constraints: **logical display resolution, indexed colors, aspect ratio, physical input mapping only**. Do not invent hardware CPU, RAM, ROM, save, audio voice or FPS caps. Host security/storage quotas are separate.
+- **Device emulator constraints (per generation):** enforce **logical display resolution, indexed colors, aspect ratio, and physical input mapping only** — never invent hardware CPU, RAM, ROM, save, audio voice or FPS caps. **`160 × 144` with 4 indexed shades is specific to the first handheld (`Slopboy 1000`) only**, not a platform-wide ceiling; later handheld generations will step up in resolution, color depth, and controls (inspired by historical handheld evolution, without cloning commercial hardware or necessarily targeting modern flagship specs — each generation is studied before adoption). Host security/storage quotas are separate.
+- **Devices locker (`/devices`):** intended to display the player's owned/unlocked handhelds alongside locked future devices once progression/unlocks arrive; do not treat `/devices` as a duplicate home page. Current copy across `/` and early device concepts is exploratory placeholder copy, not a locked final hardware spec.
 - [ADR-006](docs/architecture/adr-006-game-save-management.md): respect reviewed per-game save capabilities; distinguish live manual capture from backing up an autosave; keep old saves and explicit compatibility.
 - Keep offline guest gameplay/saves. Cloud sync is opt-in and cannot silently overwrite local saves or claim success without backend confirmation.
 - **Vercel** hosts Next.js now; **Render** is only a possible alternative for frontend hosting later. **Neon** is the separate candidate for database/auth/storage/MCP functions.
