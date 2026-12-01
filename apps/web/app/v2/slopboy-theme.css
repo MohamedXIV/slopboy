@@ -147,6 +147,14 @@ html:has(.sb-v2-shell[data-theme='light']),
   --sb-control-border: var(--border);
 }
 
+/* Keep portaled overlays (Select, Dropdown, Popover, Tooltip) mounted on <body>
+ * aligned with the active modern theme & Outfit font instead of legacy dark body defaults. */
+html:has(.sb-v2-shell) body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-slopboy-sans, system-ui), -apple-system, "Segoe UI", sans-serif;
+}
+
 /* One friendly, legible type family across modern routes and native HeroUI
  * controls. Keep retro character in devices, cartridge art and palette;
  * technical serials can retain monospace without pixelating navigation.
