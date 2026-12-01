@@ -2,7 +2,7 @@
 
 import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {useRouter} from 'next/navigation';
-import {Alert, Button, Card, Input, Label, ListBox, Select, TextArea, TextField} from '@heroui/react';
+import {Alert, Button, Card, Chip, Input, Label, ListBox, Select, TextArea, TextField} from '@heroui/react';
 
 import {PRIVATE_SOURCE_TEMPLATE as template, PRIVATE_SOURCE_LIMIT} from '@slopboy/cartridge/private-source-template';
 
@@ -96,19 +96,22 @@ export default function PrivateSourceForm({gameId}: {gameId?: string}) {
     }
   }
 
-  return <Card variant="secondary">
-    <Card.Header>
-      <Card.Title>{gameId ? 'Private source draft' : 'New Game · Paste Code'}</Card.Title>
-      <Card.Description>Save one game module privately. Build, preview and publication require separate approval.</Card.Description>
+  return <Card>
+    <Card.Header className="p-6 pb-4 border-b border-separator flex flex-row flex-wrap items-center justify-between gap-3">
+      <div>
+        <Card.Title className="text-2xl font-normal">{gameId ? 'Private source draft' : 'New Game · Paste Code'}</Card.Title>
+        <Card.Description>Save one game module privately. Build, preview and publication require separate approval.</Card.Description>
+      </div>
+      <Chip variant="secondary">KAPLAY {template.version}</Chip>
     </Card.Header>
-    <Card.Content>
-      <form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
+    <Card.Content className="p-6">
+      <form onSubmit={submit} className="flex min-w-0 flex-col gap-5">
         {!gameId && <>
           <TextField isRequired isDisabled={busy}><Label>Title</Label>
             <Input value={title} maxLength={80} onChange={e => {setTitle(e.target.value); changed();}}/>
           </TextField>
           <TextField isDisabled={busy}><Label>Description</Label>
-            <TextArea value={description} maxLength={2000} onChange={e => {setDescription(e.target.value); changed();}}/>
+            <TextArea rows={3} value={description} maxLength={2000} onChange={e => {setDescription(e.target.value); changed();}}/>
           </TextField>
         </>}
         <Select fullWidth isRequired isDisabled={!ready || busy} placeholder="Choose an engine"
@@ -130,22 +133,28 @@ export default function PrivateSourceForm({gameId}: {gameId?: string}) {
           </ListBox></Select.Popover>
         </Select>
         <TextField isRequired isDisabled={!ready || busy}><Label>Source code</Label>
-          <TextArea className="font-mono" rows={12} maxLength={PRIVATE_SOURCE_LIMIT} value={source}
+          <TextArea className="font-mono text-sm" rows={12} maxLength={PRIVATE_SOURCE_LIMIT} value={source}
             onChange={e => {setSource(e.target.value); changed();}}/>
         </TextField>
         {diagnostics.length > 0 && <Alert status="danger"><Alert.Indicator/><Alert.Content>
           <Alert.Title>Rejected by validation</Alert.Title>
-          <ul>{diagnostics.map((item, i) => <li key={i}>
+          <ul className="mt-1 list-disc pl-4 text-xs space-y-1">{diagnostics.map((item, i) => <li key={i}>
             {item.line ? `Line ${item.line}, column ${item.column}: ` : ''}{item.message}
           </li>)}</ul>
         </Alert.Content></Alert>}
-        {message && <p role="status">{message}</p>}
-        {stored && <div className="break-all text-sm">
-          <p>{stored.checksum ? 'Stored · source checks passed' : 'Stored · legacy unvalidated source'}</p>
-          <p>Source revision {stored.id}</p>
-          {stored.checksum && <p>SHA-256 {stored.checksum}</p>}
+        {message && <Alert status="default"><Alert.Indicator/><Alert.Content>
+          <Alert.Description><span role="status">{message}</span></Alert.Description>
+        </Alert.Content></Alert>}
+        {stored && <div className="border-t border-separator pt-4 flex flex-col gap-1.5 text-xs">
+          <div className="flex items-center gap-2">
+            <Chip color={stored.checksum ? 'success' : 'warning'} variant="soft">
+              {stored.checksum ? 'Stored · source checks passed' : 'Stored · legacy unvalidated source'}
+            </Chip>
+          </div>
+          <p className="break-all font-mono text-muted">Source revision: {stored.id}</p>
+          {stored.checksum && <p className="break-all font-mono text-muted">SHA-256: {stored.checksum}</p>}
         </div>}
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2.5">
           <Button type="submit" value="validate" variant="secondary" isDisabled={!ready || busy || !engine}>Validate</Button>
           <Button type="submit" value="save" variant="primary" isDisabled={!ready || busy || !engine}>Save private draft</Button>
         </div>

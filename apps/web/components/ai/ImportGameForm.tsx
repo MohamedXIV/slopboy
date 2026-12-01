@@ -1,9 +1,10 @@
 'use client';
 
 import {useState, type FormEvent} from 'react';
-import {Alert, Button, Card, Input, Label, ListBox, Select, TextArea, TextField} from '@heroui/react';
+import {Alert, Button, Card, Chip, Input, Label, ListBox, Select, TextArea, TextField} from '@heroui/react';
 import {PRIVATE_SOURCE_LIMIT, PRIVATE_SOURCE_TEMPLATE} from '@slopboy/cartridge/private-source-template';
 import {isGameUuid} from '@slopboy/catalog';
+import {V2ActionLink} from '../v2/V2RouteControls';
 import {getTabSubmissionSeed, newGameSourceRequest, normalizePastedSource,
   rotateTabSubmissionSeed, scopedSubmissionId, sourceByteLength,
   type SourceIntent, type SourceLanguage} from '../../lib/ai/source-import';
@@ -101,37 +102,46 @@ export default function ImportGameForm() {
     }
   }
 
-  if (saved) return <Card variant="secondary">
-    <Card.Header><Card.Title>Private draft saved</Card.Title></Card.Header>
-    <Card.Content className="space-y-3">
-      <p className="break-all">Game ID <code>{saved.gameId}</code></p>
-      <p className="break-all">Revision ID <code>{saved.revisionId}</code></p>
-      <p><a className="underline" href={`/manage/${saved.gameId}/history`}>Open Version History</a></p>
-      <p><a className="underline" href="/dashboard">Go to My Games</a></p>
+  if (saved) return <Card>
+    <Card.Header className="p-6 pb-3 border-b border-separator flex flex-row flex-wrap items-center justify-between gap-2">
+      <Card.Title className="text-2xl font-normal">Private draft saved</Card.Title>
+      <Chip color="success" variant="soft">Stored</Chip>
+    </Card.Header>
+    <Card.Content className="p-6 space-y-2 text-sm">
+      <p className="break-all font-mono text-xs text-muted">Game ID: <code>{saved.gameId}</code></p>
+      <p className="break-all font-mono text-xs text-muted">Revision ID: <code>{saved.revisionId}</code></p>
     </Card.Content>
+    <Card.Footer className="p-6 pt-0 flex flex-wrap gap-2.5">
+      <V2ActionLink href={`/manage/${saved.gameId}/history`} variant="primary" size="sm">Open Version History ↗</V2ActionLink>
+      <V2ActionLink href="/dashboard" variant="secondary" size="sm">Go to My Games</V2ActionLink>
+    </Card.Footer>
   </Card>;
 
-  return <Card variant="secondary">
-    <Card.Header><Card.Title>Save a private source draft</Card.Title>
-      <Card.Description>Source only · KAPLAY {PRIVATE_SOURCE_TEMPLATE.version} · Slopboy 1000</Card.Description>
+  return <Card>
+    <Card.Header className="p-6 pb-4 border-b border-separator flex flex-row flex-wrap items-center justify-between gap-3">
+      <div>
+        <Card.Title className="text-2xl font-normal">Save a private source draft</Card.Title>
+        <Card.Description>Source only · KAPLAY {PRIVATE_SOURCE_TEMPLATE.version} · Slopboy 1000</Card.Description>
+      </div>
+      <Chip variant="secondary">Private draft</Chip>
     </Card.Header>
-    <Card.Content>
-      <form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
+    <Card.Content className="p-6">
+      <form onSubmit={submit} className="flex min-w-0 flex-col gap-5">
         <Alert status="warning"><Alert.Indicator/><Alert.Content>
           <Alert.Title>Preview is not available yet</Alert.Title>
-          Saving stores source text privately. It does not run, build, publish or share the game.
+          <Alert.Description>Saving stores source text privately. It does not run, build, publish or share the game.</Alert.Description>
         </Alert.Content></Alert>
         <TextField isRequired isDisabled={busy}><Label>Game title</Label>
           <Input value={title} maxLength={80} placeholder="My little game"
             onChange={event => {setTitle(event.target.value); clearFeedback();}}/>
         </TextField>
         <TextField isDisabled={busy}><Label>Description (optional)</Label>
-          <TextArea value={description} maxLength={2000}
+          <TextArea value={description} maxLength={2000} rows={3}
             onChange={event => {setDescription(event.target.value); clearFeedback();}}/>
         </TextField>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm">Paste one <code>.ts</code> or <code>.js</code> game module (up to 65,536 UTF-8 bytes).</p>
-          <Button type="button" variant="secondary" isDisabled={busy} onPress={pasteFromClipboard}>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <p className="text-sm text-muted">Paste one <code>.ts</code> or <code>.js</code> game module (up to 65,536 UTF-8 bytes).</p>
+          <Button type="button" size="sm" variant="secondary" isDisabled={busy} onPress={pasteFromClipboard}>
             Paste from Clipboard
           </Button>
         </div>
@@ -144,27 +154,33 @@ export default function ImportGameForm() {
           </ListBox></Select.Popover>
         </Select>
         <TextField isRequired isDisabled={busy}><Label>Game code</Label>
-          <TextArea className="font-mono" rows={16} spellCheck={false} autoCapitalize="none" autoCorrect="off"
+          <TextArea className="font-mono text-sm" rows={16} spellCheck={false} autoCapitalize="none" autoCorrect="off"
             placeholder="import kaplay from 'kaplay'; …" value={source}
             onChange={event => {setSource(event.target.value); clearFeedback();}}/>
         </TextField>
         {oversized && <Alert status="danger"><Alert.Indicator/><Alert.Content>
           <Alert.Title>Source is too large to validate or save</Alert.Title>
-          {sourceBytes.toLocaleString()} UTF-8 bytes pasted. The limit is {PRIVATE_SOURCE_LIMIT.toLocaleString()} bytes.
-          Your text has not been truncated; shorten it before continuing.
+          <Alert.Description>
+            {sourceBytes.toLocaleString()} UTF-8 bytes pasted. The limit is {PRIVATE_SOURCE_LIMIT.toLocaleString()} bytes.
+            Your text has not been truncated; shorten it before continuing.
+          </Alert.Description>
         </Alert.Content></Alert>}
         {diagnostics.length > 0 && <Alert status="danger"><Alert.Indicator/><Alert.Content>
           <Alert.Title>Source checks found issues</Alert.Title>
-          <ul>{diagnostics.map((item, index) => <li key={index}>
+          <ul className="mt-1 list-disc pl-4 text-xs space-y-1">{diagnostics.map((item, index) => <li key={index}>
             {item.line ? `Line ${item.line}${item.column ? `:${item.column}` : ''}: ` : ''}{item.message}
           </li>)}</ul>
         </Alert.Content></Alert>}
-        {needsSignIn && <p className="text-sm">
-          <a className="underline" href="/auth/sign-in" target="_blank" rel="noopener noreferrer">Sign in in a new tab</a>
-          {' '}then return here to keep working with your pasted source.
-        </p>}
-        {notice && <p role="status" className="text-sm">{notice}</p>}
-        <div className="flex flex-wrap gap-3">
+        {needsSignIn && <Alert status="default"><Alert.Indicator/><Alert.Content>
+          <Alert.Description>
+            <a className="underline font-semibold" href="/auth/sign-in" target="_blank" rel="noopener noreferrer">Sign in in a new tab</a>
+            {' '}then return here to keep working with your pasted source.
+          </Alert.Description>
+        </Alert.Content></Alert>}
+        {notice && <Alert status="default"><Alert.Indicator/><Alert.Content>
+          <Alert.Description><span role="status">{notice}</span></Alert.Description>
+        </Alert.Content></Alert>}
+        <div className="flex flex-wrap gap-2.5 pt-1">
           <Button type="submit" value="validate" variant="secondary" isDisabled={busy || oversized || !source.trim()}>
             Check source
           </Button>
@@ -172,8 +188,9 @@ export default function ImportGameForm() {
             Save private draft
           </Button>
         </div>
-        <p className="text-xs">Your game code stays in this form until you click Check or Save.
-          Saving requires a signed-in, verified Slopboy account.</p>
+        <p className="text-xs text-muted border-t border-separator pt-3">
+          Your game code stays in this form until you click Check or Save. Saving requires a signed-in, verified Slopboy account.
+        </p>
       </form>
     </Card.Content>
   </Card>;
