@@ -1,4 +1,4 @@
-import './status-pages.css';
+import '../../app/(modern)/status-pages.css';
 
 export function PlayLoadingStage({
   title = 'Preparing handheld…',
