@@ -129,6 +129,35 @@
   color: var(--sb-ui-ink);
 }
 
+/* Unified portal styling for HeroUI v3 Select, Dropdown, and Popover menus across Light & Dark themes. */
+html:has(.sb-v2-shell.sb-heroui-live) :is(.select__popover, .dropdown__popover, .popover__content) {
+  background: var(--overlay);
+  color: var(--overlay-foreground);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 6px;
+  box-shadow: var(--overlay-shadow);
+}
+html:has(.sb-v2-shell.sb-heroui-live) :is(.select__popover, .dropdown__popover, .popover__content) :is(.listbox, .menu) {
+  color: var(--overlay-foreground);
+  background: transparent;
+}
+html:has(.sb-v2-shell.sb-heroui-live) :is(.select__popover, .dropdown__popover, .popover__content) :is([role='option'], [role='menuitem'], .listbox-item, .dropdown__item) {
+  color: var(--overlay-foreground);
+  border-radius: 12px;
+  padding: 9px 12px;
+  transition: background-color .12s ease, color .12s ease;
+}
+html:has(.sb-v2-shell.sb-heroui-live) :is(.select__popover, .dropdown__popover, .popover__content) :is([role='option'], [role='menuitem'], .listbox-item, .dropdown__item):is(:hover, [data-hovered='true'], [data-focused='true']) {
+  background: var(--surface-secondary);
+  color: var(--overlay-foreground);
+}
+html:has(.sb-v2-shell.sb-heroui-live) :is(.select__popover, .dropdown__popover, .popover__content) :is([role='option'], .listbox-item)[data-selected='true'] {
+  background: var(--default);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :is(.sb-heroui-live, .sb-heroui-preview) .button { transition: none; }
 }
