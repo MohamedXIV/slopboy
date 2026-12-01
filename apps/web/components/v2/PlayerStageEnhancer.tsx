@@ -27,7 +27,7 @@ function dispatchSelectKey(type: 'keydown' | 'keyup') {
  * - Adds a SELECT touch button alongside START in Game-only mode.
  * - Adds player-controlled Zoom controls in Fullscreen Console view.
  * - Adds an optional 3D view toggle in the control bar (between Fullscreen & Restart,
- *   preserving :first-child = Game only and :last-child = Restart).
+ *   keeping Restart as the sole match for `.v2-controlbar button:last-child`).
  */
 export default function PlayerStageEnhancer() {
   const [facepad, setFacepad] = useState<HTMLElement | null>(null);
@@ -140,22 +140,26 @@ export default function PlayerStageEnhancer() {
     <>
       {controlSlot &&
         createPortal(
-          <button
-            type="button"
-            className={is3D ? 'is-active' : ''}
-            aria-pressed={is3D}
-            data-testid="toggle-3d-view"
-            onClick={() => {
-              // If currently in Game-only mode, switch back to console view first
-              if (!is3D && stageEl?.classList.contains('v2-game-mode') && controlBar) {
-                const modeBtn = controlBar.querySelector<HTMLButtonElement>('button');
-                modeBtn?.click();
-              }
-              setIs3D(v => !v);
-            }}
-          >
-            {is3D ? '▣ 2D Console' : '◇ 3D view'}
-          </button>,
+          <>
+            <button
+              type="button"
+              className={is3D ? 'is-active' : ''}
+              aria-pressed={is3D}
+              data-testid="toggle-3d-view"
+              onClick={() => {
+                // If currently in Game-only mode, switch back to console view first
+                if (!is3D && stageEl?.classList.contains('v2-game-mode') && controlBar) {
+                  const modeBtn = controlBar.querySelector<HTMLButtonElement>('button');
+                  modeBtn?.click();
+                }
+                setIs3D(v => !v);
+              }}
+            >
+              {is3D ? '▣ 2D Console' : '◇ 3D view'}
+            </button>
+            {/* Trailing sentinel ensures this button never matches `.v2-controlbar button:last-child` (Restart). */}
+            <span hidden aria-hidden="true" />
+          </>,
           controlSlot
         )}
 
