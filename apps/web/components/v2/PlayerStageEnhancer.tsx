@@ -26,24 +26,54 @@ function dispatchSelectKey(type: 'keydown' | 'keyup') {
  * Enhances V2DevicePlayer without altering game runtime isolation:
  * - Adds a SELECT touch button alongside START in Game-only mode.
  * - Adds player-controlled Zoom controls in Fullscreen Console view.
- * - Adds an optional 3D view toggle in the control bar for 360° hardware inspection + live play.
+ * - Adds an optional 3D view toggle in the control bar (between Fullscreen & Restart,
+ *   preserving :first-child = Game only and :last-child = Restart).
  */
 export default function PlayerStageEnhancer() {
   const [facepad, setFacepad] = useState<HTMLElement | null>(null);
   const [selectHeld, setSelectHeld] = useState(false);
   const [fsStage, setFsStage] = useState<HTMLElement | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [controlSlot, setControlSlot] = useState<HTMLElement | null>(null);
   const [controlBar, setControlBar] = useState<HTMLElement | null>(null);
   const [stageEl, setStageEl] = useState<HTMLElement | null>(null);
   const [is3D, setIs3D] = useState(false);
 
   useEffect(() => {
+    let insertedSlot: HTMLSpanElement | null = null;
+
+    const ensureControlSlot = (bar: HTMLElement | null) => {
+      if (!bar) {
+        setControlSlot(null);
+        return;
+      }
+      if (insertedSlot && insertedSlot.parentElement === bar) {
+        setControlSlot(insertedSlot);
+        return;
+      }
+      const existing = bar.querySelector<HTMLSpanElement>('[data-sb-3d-slot="true"]');
+      if (existing) {
+        insertedSlot = existing;
+        setControlSlot(existing);
+        return;
+      }
+      const slot = document.createElement('span');
+      slot.dataset.sb3dSlot = 'true';
+      slot.style.display = 'contents';
+      const restartBtn = bar.lastElementChild;
+      if (restartBtn) bar.insertBefore(slot, restartBtn);
+      else bar.appendChild(slot);
+      insertedSlot = slot;
+      setControlSlot(slot);
+    };
+
     const syncTargets = () => {
       const pad = document.querySelector<HTMLElement>('.v2-game-touch .v2-facepad');
       setFacepad(prev => (prev === pad ? prev : pad));
 
       const bar = document.querySelector<HTMLElement>('.v2-controlbar');
       setControlBar(prev => (prev === bar ? prev : bar));
+      ensureControlSlot(bar);
 
       const stage = document.querySelector<HTMLElement>('.v2-device-stage');
       setStageEl(prev => (prev === stage ? prev : stage));
@@ -75,6 +105,7 @@ export default function PlayerStageEnhancer() {
     return () => {
       observer.disconnect();
       document.removeEventListener('fullscreenchange', syncTargets);
+      insertedSlot?.remove();
     };
   }, []);
 
@@ -107,7 +138,7 @@ export default function PlayerStageEnhancer() {
 
   return (
     <>
-      {controlBar &&
+      {controlSlot &&
         createPortal(
           <button
             type="button"
@@ -116,7 +147,7 @@ export default function PlayerStageEnhancer() {
             data-testid="toggle-3d-view"
             onClick={() => {
               // If currently in Game-only mode, switch back to console view first
-              if (!is3D && stageEl?.classList.contains('v2-game-mode')) {
+              if (!is3D && stageEl?.classList.contains('v2-game-mode') && controlBar) {
                 const modeBtn = controlBar.querySelector<HTMLButtonElement>('button');
                 modeBtn?.click();
               }
@@ -125,7 +156,7 @@ export default function PlayerStageEnhancer() {
           >
             {is3D ? '▣ 2D Console' : '◇ 3D view'}
           </button>,
-          controlBar
+          controlSlot
         )}
 
       {is3D && stageEl && createPortal(<Slopboy3DStage stageEl={stageEl} />, stageEl)}
