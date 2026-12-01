@@ -1,7 +1,7 @@
 'use client';
 
 import {useState} from 'react';
-import {Button,Label,TextArea,TextField} from '@heroui/react';
+import {Alert,Button,Chip,Label,TextArea,TextField} from '@heroui/react';
 import {
   buildFullPrompt,
   buildLaunchPrompt,
@@ -61,7 +61,10 @@ export default function AIGameBuilder() {
 
   return <section className="sb-ai-builder" aria-label="Build your AI game prompt">
     <div className="sb-ai-builder-main">
-      <div className="sb-ai-form-head"><span className="sb-ai-step">YOUR IDEA</span><span className="sb-ai-step-tag">NO GENRE REQUIRED</span></div>
+      <div className="sb-ai-form-head">
+        <span className="sb-ai-step">YOUR IDEA</span>
+        <Chip variant="secondary">No genre required</Chip>
+      </div>
       <TextField className="sb-ai-idea-field" name="game-idea" isRequired>
         <Label>What game do you want to make?</Label>
         <TextArea rows={6} maxLength={1000} value={idea} onChange={event=>{setIdea(event.target.value);setStatus('');}}
@@ -94,13 +97,26 @@ export default function AIGameBuilder() {
         <a href="/ai/game-guide/v1.md" target="_blank" rel="noopener noreferrer">View as Markdown ↗</a>
         <a href="/ai/game-guide/v1.json" target="_blank" rel="noopener noreferrer">Machine-readable JSON ↗</a>
       </div>
-      <p className="sb-ai-status" role="status" aria-live="polite">{status}</p>
+      {status ? (
+        <Alert status="default" className="sb-ai-status-alert">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Description><span role="status" aria-live="polite">{status}</span></Alert.Description>
+          </Alert.Content>
+        </Alert>
+      ) : (
+        <p className="sb-ai-status" role="status" aria-live="polite">{status}</p>
+      )}
     </div>
     <aside className="sb-ai-device" aria-label="Target device">
-      <div className="sb-ai-device-top"><span>TARGET DEVICE</span><span className="sb-ai-active">● ACTIVE PROFILE</span></div>
-      <div className="sb-ai-device-screen"><span className="sb-ai-device-brand">SLOPBOY <small>1000</small></span><div className="sb-ai-screen-art"><span className="sb-ai-pixel-moon"/><span className="sb-ai-pixel-hill"/><span className="sb-ai-pixel-sprite">✦</span></div><small>160 × 144 · 4 INDEXED COLORS</small></div>
+      <div className="sb-ai-device-top"><span>TARGET DEVICE</span><span className="sb-ai-active">● GEN 01 · ACTIVE</span></div>
+      <div className="sb-ai-device-screen">
+        <span className="sb-ai-device-brand">SLOPBOY <small>1000</small></span>
+        <div className="sb-ai-screen-art"><span className="sb-ai-pixel-moon"/><span className="sb-ai-pixel-hill"/><span className="sb-ai-pixel-sprite">✦</span></div>
+        <small>160 × 144 · 4 INDEXED COLORS</small>
+      </div>
       <div className="sb-ai-device-controls"><span>↑ ↓ ← →</span><span>A · B</span><span>START · SELECT</span></div>
-      <p>One pocket-sized screen, lots of possibilities. The AI gets the real controls and display limits automatically.</p>
+      <p>One pocket-sized screen, lots of possibilities. The AI gets the real controls and display limits for Slopboy 1000 automatically.</p>
       <div className="sb-ai-device-caution">KAPLAY is experimental. Generating code does not make a playable game or publish it to friends.</div>
     </aside>
     <div className="sb-ai-privacy">No account or OAuth required to prepare a prompt. Clicking an AI button sends your idea to that service; nothing is submitted to Slopboy.</div>
