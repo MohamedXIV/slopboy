@@ -1,0 +1,154 @@
+/* Focused polish overrides for V2DevicePlayer:
+ * 1) Cartridge slides cleanly BEHIND the handheld chassis into the top back slot.
+ * 2) Game-only mode START & SELECT buttons are pill-sized and never cropped.
+ * 3) Fullscreen console view supports smooth player-controlled zoom.
+ * 4) Light mode MODEL/001 badge keeps crisp contrast. */
+
+/* 1) Cartridge behind handheld body (v2-device-stage has isolation: isolate) */
+.v2-player .v2-hardware-body {
+  z-index: auto;
+}
+
+.v2-player .v2-cartridge-entrant {
+  z-index: -1;
+  top: -12px;
+  width: 184px;
+  height: 98px;
+  border-radius: 12px 12px 4px 4px;
+  transform: translate(-50%, -115%) scale(0.96);
+  animation: v2-insert-cartridge-back 1.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes v2-insert-cartridge-back {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -118%) scale(0.96);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -82%) scale(1);
+  }
+  52% {
+    opacity: 1;
+    transform: translate(-50%, -62%) scale(1);
+  }
+  88% {
+    opacity: 1;
+    transform: translate(-50%, 16%) scale(0.98);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 24%) scale(0.98);
+  }
+}
+
+/* 2) Fix cropped START & cleanly align SELECT + START in Game-only mode */
+.v2-game-mode .v2-game-touch {
+  width: min(100%, 510px);
+  align-items: center;
+}
+
+.v2-game-touch .v2-facepad {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.v2-game-touch .v2-button.v2-system,
+.v2-game-touch .v2-system {
+  width: auto !important;
+  min-width: 70px;
+  height: 36px !important;
+  padding: 0 14px;
+  border-radius: 9999px;
+  border: 1px solid rgba(154, 196, 180, 0.45);
+  background: #243b39;
+  color: #edf4e5;
+  font: 700 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: none;
+}
+
+.v2-game-touch .v2-button.v2-system.held {
+  background: #355652;
+  border-color: #d1e99d;
+  color: #d1e99d;
+}
+
+/* 3) Fullscreen console view zoom support + floating controls */
+.v2-device-stage:fullscreen:not(.v2-game-mode) {
+  overflow: auto;
+  padding: 56px 24px 36px;
+}
+
+.v2-device-stage:fullscreen:not(.v2-game-mode) .v2-hardware-body {
+  max-height: none;
+  transform: scale(var(--v2-fs-zoom, 1));
+  transform-origin: center center;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.v2-fs-zoom-bar {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  z-index: 26;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 9999px;
+  background: rgba(17, 31, 34, 0.84);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(134, 174, 158, 0.36);
+  color: #edf4e5;
+}
+
+.v2-fs-zoom-bar button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #edf4e5;
+  min-width: 32px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 9999px;
+  font: 700 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.v2-fs-zoom-bar button:hover:not(:disabled) {
+  background: rgba(209, 233, 157, 0.16);
+  color: #d1e99d;
+}
+
+.v2-fs-zoom-bar button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 4) Crisp MODEL / 001 contrast in Light mode */
+.v2-player[data-v2-theme='light'] .v2-topline-tag {
+  color: #28442e;
+  background: #e2ecdc;
+  border-color: #b3c7ae;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-player .v2-cartridge-entrant {
+    animation: none;
+    opacity: 0;
+  }
+  .v2-device-stage:fullscreen:not(.v2-game-mode) .v2-hardware-body {
+    transition: none;
+  }
+}
