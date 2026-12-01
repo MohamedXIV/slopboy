@@ -2,7 +2,8 @@
  * 1) Cartridge slides cleanly BEHIND the handheld chassis into the top back slot.
  * 2) Game-only mode START & SELECT buttons are pill-sized and never cropped.
  * 3) Fullscreen console view supports smooth player-controlled zoom.
- * 4) Light mode MODEL/001 badge keeps crisp contrast. */
+ * 4) Light mode MODEL/001 badge keeps crisp contrast.
+ * 5) Optional interactive 3D handheld view (360° orbit + live playable screen). */
 
 /* 1) Cartridge behind handheld body (v2-device-stage has isolation: isolate) */
 .v2-player .v2-hardware-body {
@@ -82,12 +83,12 @@
 }
 
 /* 3) Fullscreen console view zoom support + floating controls */
-.v2-device-stage:fullscreen:not(.v2-game-mode) {
+.v2-device-stage:fullscreen:not(.v2-game-mode):not(.v2-3d-active) {
   overflow: auto;
   padding: 56px 24px 36px;
 }
 
-.v2-device-stage:fullscreen:not(.v2-game-mode) .v2-hardware-body {
+.v2-device-stage:fullscreen:not(.v2-game-mode):not(.v2-3d-active) .v2-hardware-body {
   max-height: none;
   transform: scale(var(--v2-fs-zoom, 1));
   transform-origin: center center;
@@ -143,12 +144,110 @@
   border-color: #b3c7ae;
 }
 
+/* 5) Optional Interactive 3D Handheld Stage */
+.v2-device-stage.v2-3d-active {
+  padding: 0;
+}
+
+.v2-device-stage.v2-3d-active .v2-hardware-body {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.v2-3d-stage {
+  position: relative;
+  z-index: 5;
+  width: 100%;
+  height: 100%;
+  min-height: 635px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.v2-device-stage:fullscreen .v2-3d-stage {
+  min-height: 100vh;
+}
+
+.v2-3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  cursor: grab;
+  touch-action: none;
+}
+
+.v2-3d-canvas:active {
+  cursor: grabbing;
+}
+
+.v2-3d-hud-bar {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 9999px;
+  background: rgba(17, 31, 34, 0.84);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(134, 174, 158, 0.36);
+  color: #edf4e5;
+}
+
+.v2-3d-hud-bar button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #edf4e5;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  font: 700 10.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.v2-3d-hud-bar button:hover {
+  background: rgba(209, 233, 157, 0.16);
+  color: #d1e99d;
+}
+
+.v2-3d-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(134, 174, 158, 0.32);
+  margin: 0 2px;
+}
+
+.v2-3d-fallback {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 420px;
+  color: #d8e6dc;
+  font-size: 13px;
+  text-align: center;
+  padding: 24px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .v2-player .v2-cartridge-entrant {
     animation: none;
     opacity: 0;
   }
-  .v2-device-stage:fullscreen:not(.v2-game-mode) .v2-hardware-body {
+  .v2-device-stage:fullscreen:not(.v2-game-mode):not(.v2-3d-active) .v2-hardware-body {
     transition: none;
   }
 }
