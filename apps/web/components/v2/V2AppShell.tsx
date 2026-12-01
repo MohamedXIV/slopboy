@@ -57,7 +57,7 @@ export default function V2AppShell({children}:{children:ReactNode}){
     try{window.localStorage.setItem(V2_THEME_STORAGE_KEY,next);}catch{/* Optional guest preference. */}
   },[theme]);
   const state=useMemo(()=>({theme,toggleTheme}),[theme,toggleTheme]);
-  const onDevices=pathname==='/';
+  const onDevices=pathname==='/'||pathname==='/devices';
   const onLibrary=pathname==='/library'||pathname.startsWith('/play/')||pathname.startsWith('/games/');
   const onAccount=pathname==='/dashboard'||pathname.startsWith('/auth/')||pathname.startsWith('/manage/');
 
@@ -65,11 +65,11 @@ export default function V2AppShell({children}:{children:ReactNode}){
     <div className={`sb-v2-shell ${theme}${sharedHeroUI?' sb-heroui-live':''}`} data-v2-theme={theme} data-theme={theme}>
       <header className="sb-v2-header">
         <div className="sb-v2-header-inner">
-          <Link className="sb-v2-brand" href="/" aria-label="Slopboy 2.0 home">
-            SLOPBOY <span>2.0</span>
+          <Link className="sb-v2-brand" href="/" aria-label="Slopboy home">
+            SLOPBOY
           </Link>
           <span className="sb-v2-header-descriptor">IMAGINARY HANDHELDS · REAL TINY GAMES</span>
-          <nav className="sb-v2-nav" aria-label="Slopboy 2.0 navigation">
+          <nav className="sb-v2-nav" aria-label="Slopboy navigation">
             <V2ActionLink href="/" size="sm" variant={onDevices?'secondary':'ghost'}
               ariaCurrent={onDevices?'page':undefined}>Devices</V2ActionLink>
             <V2ActionLink href="/library" size="sm" variant={onLibrary?'secondary':'ghost'}
@@ -90,7 +90,7 @@ export default function V2AppShell({children}:{children:ReactNode}){
       <div className="sb-v2-main">{children}</div>
       <footer className="sb-v2-footer">
         <div className="sb-v2-footer-inner">
-          <Link href="/" className="sb-v2-footer-brand">SLOPBOY <span>2.0</span></Link>
+          <Link href="/" className="sb-v2-footer-brand">SLOPBOY</Link>
           <span>Imaginary handhelds, real tiny games.</span>
           <nav aria-label="Footer navigation">
             <V2TextLink href="/library">Library</V2TextLink>

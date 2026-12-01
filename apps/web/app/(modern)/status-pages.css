@@ -1,0 +1,154 @@
+/* Shared Loading & 404 status screens — aligned with docs/design/design-language.md */
+
+@keyframes sb-status-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+@keyframes sb-status-bar {
+  0% { transform: translateX(-65%); }
+  100% { transform: translateX(165%); }
+}
+
+.sb-status-page {
+  min-height: calc(100vh - 148px);
+  display: grid;
+  place-items: center;
+  padding: clamp(32px, 6vw, 72px) 18px;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.sb-status-shell {
+  width: 100%;
+  max-width: 480px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 20px;
+}
+
+.sb-status-kicker {
+  margin: 0;
+  font: 700 10.5px/1.4 ui-monospace, monospace;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+}
+
+.sb-status-shell h1 {
+  margin: 0;
+  font-size: clamp(30px, 4vw, 44px);
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+
+.sb-status-shell h1 em {
+  font-style: normal;
+  color: var(--accent);
+}
+
+.sb-status-copy {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--muted);
+  max-width: 400px;
+}
+
+.sb-status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+/* Miniature Slopboy 1000 LCD status screen */
+.sb-mini-console {
+  width: 244px;
+  padding: 14px 16px 16px;
+  border-radius: 22px;
+  border: 1px solid var(--border);
+  background: var(--sb-ui-surface, var(--surface));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sb-mini-console-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 700 9px/1 ui-monospace, monospace;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.sb-mini-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--accent);
+  animation: sb-status-pulse 1.3s ease-in-out infinite;
+}
+
+.sb-mini-bezel {
+  padding: 10px;
+  border-radius: 12px;
+  background: #233538;
+  border: 1px solid rgb(255 255 255 / 0.1);
+}
+
+.sb-mini-lcd {
+  height: 104px;
+  border-radius: 6px;
+  background: #c8dc9e;
+  color: #213d30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.sb-mini-lcd strong {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.sb-mini-lcd small {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  opacity: 0.8;
+}
+
+.sb-mini-progress {
+  width: 72%;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgb(33 61 48 / 0.22);
+  overflow: hidden;
+  position: relative;
+}
+
+.sb-mini-progress i {
+  display: block;
+  width: 45%;
+  height: 100%;
+  border-radius: 9999px;
+  background: #213d30;
+  animation: sb-status-bar 1.15s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-mini-led,
+  .sb-mini-progress i {
+    animation: none;
+  }
+}
