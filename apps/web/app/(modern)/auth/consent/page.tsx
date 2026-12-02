@@ -14,7 +14,7 @@ export default async function OAuthConsentPage({searchParams}:{searchParams:Prom
     !authReady({NEON_AUTH_BASE_URL:process.env.NEON_AUTH_BASE_URL,
       NEON_AUTH_COOKIE_SECRET:process.env.NEON_AUTH_COOKIE_SECRET})||
     typeof query.client_id!=='string'||!query.client_id)notFound();
-  return <main className="mx-auto w-full max-w-lg px-4 py-12 sm:py-20">
+  return <main className="mx-auto flex w-full max-w-lg flex-col justify-center px-4 py-12 sm:px-6 sm:py-20">
     <OAuthConsentForm clientId={query.client_id}
       requestedScope={typeof query.scope==='string'?query.scope:''}/>
   </main>;

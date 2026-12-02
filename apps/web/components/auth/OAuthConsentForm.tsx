@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {Alert,Button,Card,Chip} from '@heroui/react';
+import {Alert,Button,Card,Chip,Spinner} from '@heroui/react';
 import {authClient} from '../../lib/auth/client';
 
 type PublicClient={client_name?:string|null};
@@ -37,27 +37,46 @@ export default function OAuthConsentForm({clientId,requestedScope}:{clientId:str
     }finally{setSubmitting(false);}
   }
 
-  return <Card>
-    <Card.Header>
-      <Chip variant="soft" color="accent">SLOPBOY · DEV ONLY</Chip>
-      <Card.Title>Authorize a read-only connection</Card.Title>
-      <Card.Description>
-        {loading?'Verifying the requesting app…':client?
-          `${client.client_name||'This application'} is asking to connect to your Slopboy account.`:
-          'Unable to load this authorization request.'}
+  const scopes=requestedScope.split(/\s+/).filter(Boolean);
+
+  return <Card className="border border-border p-6">
+    <Card.Header className="space-y-3 pb-4">
+      <div className="flex items-center gap-2">
+        <Chip size="sm" variant="soft" color="accent">SLOPBOY · DEV ONLY</Chip>
+        <span className="font-mono text-[11px] tracking-[0.12em] text-muted uppercase">OAuth connection</span>
+      </div>
+      <Card.Title className="text-2xl font-normal tracking-tight">Authorize a read-only connection</Card.Title>
+      <Card.Description className="text-sm leading-relaxed text-muted">
+        {loading
+          ?<span role="status" className="inline-flex items-center gap-2">
+            <Spinner size="sm"/>
+            <span>Verifying the requesting app…</span>
+          </span>
+          :client
+            ?`${client.client_name||'This application'} is asking to connect to your Slopboy account.`
+            :'Unable to load this authorization request.'}
       </Card.Description>
     </Card.Header>
-    <Card.Content className="flex flex-col gap-3">
-      <p className="text-sm">Requested access:</p>
-      <ul className="list-disc pl-5 text-sm">
-        {requestedScope.split(/\s+/).filter(Boolean).map(value=><li key={value}>{value}</li>)}
-      </ul>
-      <p className="text-sm">The dev MCP connector can read your Slopboy account ID. It cannot create, change, or delete games.</p>
+    <Card.Content className="space-y-4 border-t border-border py-4">
+      <div className="space-y-2">
+        <p className="font-mono text-xs tracking-[0.1em] text-muted uppercase">Requested access</p>
+        {scopes.length>0
+          ?<ul className="flex flex-wrap gap-2" aria-label="Requested OAuth scopes">
+            {scopes.map(value=><li key={value}>
+              <Chip size="sm" variant="soft" className="font-mono">{value}</Chip>
+            </li>)}
+          </ul>
+          :<p className="text-sm text-muted">Standard read-only identity scope.</p>}
+      </div>
+      <p className="text-sm leading-relaxed text-muted">
+        The dev MCP connector can read your Slopboy account ID. It cannot create, change, or delete games.
+      </p>
       {error&&<Alert status="danger"><Alert.Indicator/><Alert.Content>
-        <Alert.Title>Authorization failed</Alert.Title><Alert.Description>{error}</Alert.Description>
+        <Alert.Title>Authorization failed</Alert.Title>
+        <Alert.Description>{error}</Alert.Description>
       </Alert.Content></Alert>}
     </Card.Content>
-    <Card.Footer className="flex gap-3">
+    <Card.Footer className="flex flex-wrap gap-3 border-t border-border pt-4">
       <Button variant="primary" isDisabled={!client||loading||submitting} isPending={submitting}
         onPress={()=>void decide(true)}>Allow read-only access</Button>
       <Button variant="secondary" isDisabled={!client||loading||submitting}

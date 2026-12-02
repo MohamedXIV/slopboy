@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useState,type FormEvent} from 'react';
 import {useRouter} from 'next/navigation';
-import {Alert,Button,Input,Label,TextField} from '@heroui/react';
+import {Alert,Button,Input,Label,Spinner,TextField} from '@heroui/react';
 import {V2TextLink} from '../v2/V2RouteControls';
 import {authClient} from '../../lib/auth/client';
 import {signInFailureMessage} from '../../lib/auth/sign-in-errors';
@@ -66,7 +66,10 @@ export default function SignInForm({available=true,oauthRequest=false}:{availabl
     <Alert.Title>Sign-in request expired</Alert.Title>
     <Alert.Description>Return to ChatGPT or Claude and start the connection again.</Alert.Description>
   </Alert.Content></Alert>;
-  if(oauthChecking)return <p role="status">Checking your Slopboy session…</p>;
+  if(oauthChecking)return <div role="status" className="flex items-center gap-3 py-4 text-sm text-muted">
+    <Spinner size="sm"/>
+    <span>Checking your Slopboy session…</span>
+  </div>;
 
   return <form className="sb-auth-form" onSubmit={submit} aria-label="Sign in to Slopboy">
     <TextField name="email" type="email" isRequired isDisabled={!available}>
