@@ -197,6 +197,7 @@ function createTextureFromCanvas(gl: WebGL2RenderingContext, source: HTMLCanvasE
 }
 
 export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [webglError, setWebglError] = useState(false);
 
@@ -235,8 +236,9 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
   }, []);
 
   useEffect(() => {
+    const container = containerRef.current;
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!container || !canvas) return;
     const gl = canvas.getContext('webgl2', {antialias: true, alpha: true, powerPreference: 'high-performance'});
     if (!gl) {
       setWebglError(true);
@@ -311,11 +313,15 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
       tex: gl.getUniformLocation(program, 'uTexture'),
     };
 
+    // Measure the out-of-flow container (never the canvas itself) so setting
+    // canvas.width / canvas.height can never cause a ResizeObserver feedback loop.
     const syncSize = () => {
-      const rect = canvas.getBoundingClientRect();
+      const cssW = container.clientWidth;
+      const cssH = container.clientHeight;
+      if (cssW < 10 || cssH < 10) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.max(1, Math.round(rect.width * dpr));
-      const h = Math.max(1, Math.round(rect.height * dpr));
+      const w = Math.min(4096, Math.round(cssW * dpr));
+      const h = Math.min(4096, Math.round(cssH * dpr));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
@@ -323,7 +329,7 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
     };
     syncSize();
     const ro = new ResizeObserver(syncSize);
-    ro.observe(canvas);
+    ro.observe(container);
 
     let shellCheckFrame = 0;
     let raf = 0;
@@ -522,7 +528,7 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
   }
 
   return (
-    <div className="v2-3d-stage" data-testid="slopboy-3d-stage">
+    <div ref={containerRef} className="v2-3d-stage" data-testid="slopboy-3d-stage">
       <canvas
         ref={canvasRef}
         className="v2-3d-canvas"
