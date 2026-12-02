@@ -47,10 +47,12 @@ export function mat4LookAt(eye: [number, number, number], target: [number, numbe
   const zLen = Math.hypot(zx, zy, zz) || 1;
   zx /= zLen; zy /= zLen; zz /= zLen;
 
-  let xx = -zz, xy = 0, xz = zx;
+  // Right vector = cross(up=(0,1,0), z) = (zz, 0, -zx)
+  let xx = zz, xy = 0, xz = -zx;
   const xLen = Math.hypot(xx, xy, xz) || 1;
   xx /= xLen; xy /= xLen; xz /= xLen;
 
+  // True up vector = cross(z, x)
   const yx = zy * xz - zz * xy;
   const yy = zz * xx - zx * xz;
   const yz = zx * xy - zy * xx;
@@ -111,14 +113,14 @@ function roundedRectProfile(w: number, h: number, r: number, cornerSteps: number
   return pts;
 }
 
-/** Builds a smooth beveled rounded-rectangle solid centered at origin. */
+/** Builds a crisp beveled rounded-rectangle solid centered at origin. */
 export function createRoundedBox(
   w: number,
   h: number,
   d: number,
   radius: number,
-  bevel = 0.03,
-  cornerSteps = 5
+  bevel = 0.02,
+  cornerSteps = 6
 ): MeshData {
   const r = Math.min(radius, w / 2 - 0.002, h / 2 - 0.002);
   const b = Math.min(bevel, r * 0.85, d / 2 - 0.002);
@@ -209,8 +211,8 @@ export function createRoundedBox(
 export function createBeveledCylinder(
   radius: number,
   depth: number,
-  bevel = 0.018,
-  segments = 28
+  bevel = 0.015,
+  segments = 32
 ): MeshData {
   const b = Math.min(bevel, radius * 0.4, depth * 0.4);
   const hd = depth / 2;

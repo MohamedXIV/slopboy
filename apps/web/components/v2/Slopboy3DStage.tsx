@@ -15,7 +15,14 @@ import {
   type Mat4,
   type MeshData,
 } from './slopboy-3d-geometry';
-import {renderBackDecal,renderCartridgeLabel,renderFrontDecal} from './slopboy-3d-textures';
+import {
+  renderBackDecal,
+  renderBezelDecal,
+  renderCartridgeLabel,
+  renderDpadDecal,
+  renderFaceButtonCap,
+  renderFrontDecal,
+} from './slopboy-3d-textures';
 
 const VERT_SRC = `#version 300 es
 precision highp float;
@@ -67,10 +74,10 @@ void main() {
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCameraPos - vWorldPos);
 
-  // 3-point studio lighting (warm key, cool fill, crisp rim)
-  vec3 L1 = normalize(vec3(2.8, 3.6, 4.2));
-  vec3 L2 = normalize(vec3(-3.4, 1.2, 2.5));
-  vec3 L3 = normalize(vec3(0.4, 2.2, -4.0));
+  // Calibrated 3-point studio lighting preserving matte Studio Bone tone
+  vec3 L1 = normalize(vec3(2.4, 3.4, 4.4));
+  vec3 L2 = normalize(vec3(-3.2, 1.0, 2.6));
+  vec3 L3 = normalize(vec3(0.3, 2.0, -4.2));
 
   float diff1 = max(dot(N, L1), 0.0);
   float diff2 = max(dot(N, L2), 0.0);
@@ -78,17 +85,17 @@ void main() {
 
   vec3 H1 = normalize(L1 + V);
   vec3 H2 = normalize(L2 + V);
-  float shininess = mix(96.0, 10.0, clamp(uRoughness, 0.05, 1.0));
-  float specStrength = mix(0.42, 0.06, clamp(uRoughness, 0.05, 1.0));
+  float shininess = mix(84.0, 12.0, clamp(uRoughness, 0.05, 1.0));
+  float specStrength = mix(0.34, 0.04, clamp(uRoughness, 0.05, 1.0));
   float spec1 = pow(max(dot(N, H1), 0.0), shininess) * specStrength;
-  float spec2 = pow(max(dot(N, H2), 0.0), shininess * 0.6) * specStrength * 0.45;
-  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2) * (0.14 * (1.0 - uRoughness * 0.5));
+  float spec2 = pow(max(dot(N, H2), 0.0), shininess * 0.6) * specStrength * 0.4;
+  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4) * (0.11 * (1.0 - uRoughness * 0.55));
 
-  vec3 hemi = mix(vec3(0.24, 0.29, 0.30), vec3(0.48, 0.52, 0.49), N.y * 0.5 + 0.5);
-  vec3 lit = base.rgb * (hemi + diff1 * vec3(0.76, 0.75, 0.71) + diff2 * vec3(0.26, 0.32, 0.34) + diff3 * vec3(0.32, 0.38, 0.35));
-  lit += vec3(1.0, 0.99, 0.95) * (spec1 + spec2) + vec3(0.84, 0.94, 0.86) * fresnel;
+  vec3 hemi = mix(vec3(0.24, 0.27, 0.27), vec3(0.40, 0.42, 0.40), N.y * 0.5 + 0.5);
+  vec3 lit = base.rgb * (hemi + diff1 * vec3(0.56, 0.55, 0.52) + diff2 * vec3(0.18, 0.21, 0.23) + diff3 * vec3(0.26, 0.30, 0.28));
+  lit += vec3(1.0, 0.99, 0.96) * (spec1 + spec2) + vec3(0.84, 0.92, 0.86) * fresnel;
 
-  vec3 finalRgb = mix(lit, base.rgb + vec3(spec1 * 0.28 + fresnel * 0.25), clamp(uEmissive, 0.0, 1.0));
+  vec3 finalRgb = mix(lit, base.rgb + vec3(spec1 * 0.22 + fresnel * 0.20), clamp(uEmissive, 0.0, 1.0));
   fragColor = vec4(finalRgb, base.a);
 }
 `;
@@ -195,11 +202,11 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
 
   // Orbit state stored in refs for zero-re-render 60fps animation
   const orbitRef = useRef({
-    yaw: 0.22,
-    pitch: 0.08,
+    yaw: 0.16,
+    pitch: 0.05,
     distance: 5.15,
-    targetYaw: 0.22,
-    targetPitch: 0.08,
+    targetYaw: 0.16,
+    targetPitch: 0.05,
     targetDistance: 5.15,
     dragging: false,
     lastX: 0,
@@ -242,30 +249,33 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
       return;
     }
 
-    // Build all procedural 3D meshes for Slopboy 1000
+    // Crisp, 2D-faithful procedural 3D meshes for Slopboy 1000
     const meshes = {
-      chassis: uploadMesh(gl, createRoundedBox(2.0, 3.22, 0.46, 0.21, 0.055, 6)),
-      bezel: uploadMesh(gl, createRoundedBox(1.62, 1.48, 0.06, 0.11, 0.02, 5)),
-      screenWell: uploadMesh(gl, createRoundedBox(1.36, 1.22, 0.02, 0.05, 0.008, 4)),
-      screenQuad: uploadMesh(gl, createQuad(1.28, 1.152)),
-      frontDecal: uploadMesh(gl, createQuad(1.92, 3.14)),
-      backDecal: uploadMesh(gl, createQuad(1.92, 3.14, true)),
-      dpadWell: uploadMesh(gl, createBeveledCylinder(0.32, 0.02, 0.008, 28)),
-      dpadV: uploadMesh(gl, createRoundedBox(0.155, 0.48, 0.085, 0.032, 0.014, 3)),
-      dpadH: uploadMesh(gl, createRoundedBox(0.48, 0.155, 0.085, 0.032, 0.014, 3)),
-      faceBtn: uploadMesh(gl, createBeveledCylinder(0.142, 0.095, 0.024, 28)),
-      sysBtn: uploadMesh(gl, createRoundedBox(0.22, 0.082, 0.06, 0.04, 0.015, 4)),
-      led: uploadMesh(gl, createBeveledCylinder(0.038, 0.03, 0.01, 20)),
-      cartridge: uploadMesh(gl, createRoundedBox(1.16, 1.12, 0.15, 0.06, 0.018, 4)),
+      chassis: uploadMesh(gl, createRoundedBox(2.0, 3.22, 0.42, 0.175, 0.022, 7)),
+      bezel: uploadMesh(gl, createRoundedBox(1.66, 1.52, 0.044, 0.095, 0.011, 6)),
+      bezelDecal: uploadMesh(gl, createQuad(1.64, 1.50)),
+      screenWell: uploadMesh(gl, createRoundedBox(1.38, 1.24, 0.018, 0.045, 0.006, 5)),
+      screenQuad: uploadMesh(gl, createQuad(1.30, 1.17)),
+      frontDecal: uploadMesh(gl, createQuad(1.94, 3.16)),
+      backDecal: uploadMesh(gl, createQuad(1.94, 3.16, true)),
+      dpadV: uploadMesh(gl, createRoundedBox(0.16, 0.49, 0.074, 0.028, 0.009, 4)),
+      dpadH: uploadMesh(gl, createRoundedBox(0.49, 0.16, 0.074, 0.028, 0.009, 4)),
+      dpadDecal: uploadMesh(gl, createQuad(0.48, 0.48)),
+      faceBtn: uploadMesh(gl, createBeveledCylinder(0.145, 0.082, 0.016, 32)),
+      faceBtnCap: uploadMesh(gl, createQuad(0.24, 0.24)),
+      sysBtn: uploadMesh(gl, createRoundedBox(0.22, 0.078, 0.052, 0.038, 0.01, 5)),
+      ledRing: uploadMesh(gl, createBeveledCylinder(0.042, 0.022, 0.006, 24)),
+      ledCore: uploadMesh(gl, createBeveledCylinder(0.029, 0.028, 0.008, 24)),
+      cartridge: uploadMesh(gl, createRoundedBox(1.16, 1.12, 0.14, 0.055, 0.014, 5)),
       cartLabel: uploadMesh(gl, createQuad(1.04, 1.0, true)),
     };
 
     const readShellColors = () => {
       const cs = getComputedStyle(stageEl);
       return {
-        shell: cs.getPropertyValue('--v2-shell').trim() || '#d9d1bc',
+        shell: cs.getPropertyValue('--v2-shell').trim() || '#d7d1c1',
         ink: cs.getPropertyValue('--v2-ink').trim() || '#283b3e',
-        face: cs.getPropertyValue('--v2-face').trim() || '#c36b5d',
+        face: cs.getPropertyValue('--v2-face').trim() || '#c7695c',
       };
     };
 
@@ -275,6 +285,10 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
     let currentColors = readShellColors();
     let frontDecalTex = createTextureFromCanvas(gl, renderFrontDecal(currentColors, gameTitle), false);
     let backDecalTex = createTextureFromCanvas(gl, renderBackDecal(currentColors), false);
+    const bezelDecalTex = createTextureFromCanvas(gl, renderBezelDecal(), false);
+    const dpadDecalTex = createTextureFromCanvas(gl, renderDpadDecal(), false);
+    const btnATex = createTextureFromCanvas(gl, renderFaceButtonCap('A'), false);
+    const btnBTex = createTextureFromCanvas(gl, renderFaceButtonCap('B'), false);
     const cartLabelTex = createTextureFromCanvas(gl, renderCartridgeLabel(gameTitle, '#5b7f6e'), false);
 
     // Live game screen texture
@@ -389,55 +403,61 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
       gl.uniform3f(loc.cam, camPos[0], camPos[1], camPos[2]);
 
       const root = mat4Multiply(mat4RotateX(o.pitch), mat4RotateY(o.yaw));
-      const shellRgb = hexToRgb(currentColors.shell, [0.85, 0.82, 0.74]);
-      const faceRgb = hexToRgb(currentColors.face, [0.76, 0.42, 0.36]);
+      const shellRgb = hexToRgb(currentColors.shell, [0.84, 0.82, 0.76]);
+      const faceRgb = hexToRgb(currentColors.face, [0.78, 0.41, 0.36]);
       const keys = pressedRef.current;
 
-      // 1. Main chassis
-      drawPart(meshes.chassis, root, [...shellRgb, 1], 0.56);
+      // 1. Main chassis (matte Studio Bone, crisp subtle bevel)
+      drawPart(meshes.chassis, root, [...shellRgb, 1], 0.68);
 
       // 2. Printed front & back decals
-      drawPart(meshes.frontDecal, mat4Multiply(root, mat4Translate(0, 0, 0.233)), [1, 1, 1, 1], 0.6, 0, frontDecalTex);
-      drawPart(meshes.backDecal, mat4Multiply(root, mat4Translate(0, 0, -0.233)), [1, 1, 1, 1], 0.6, 0, backDecalTex);
+      drawPart(meshes.frontDecal, mat4Multiply(root, mat4Translate(0, 0, 0.212)), [1, 1, 1, 1], 0.68, 0, frontDecalTex);
+      drawPart(meshes.backDecal, mat4Multiply(root, mat4Translate(0, 0, -0.212)), [1, 1, 1, 1], 0.68, 0, backDecalTex);
 
-      // 3. Recessed screen bezel & cavity
-      drawPart(meshes.bezel, mat4Multiply(root, mat4Translate(0, 0.50, 0.232)), [0.15, 0.21, 0.23, 1], 0.36);
-      drawPart(meshes.screenWell, mat4Multiply(root, mat4Translate(0, 0.50, 0.258)), [0.06, 0.10, 0.11, 1], 0.4);
+      // 3. Recessed dark screen bezel, bezel typography decal, and LCD cavity
+      drawPart(meshes.bezel, mat4Multiply(root, mat4Translate(0, 0.46, 0.214)), [0.14, 0.20, 0.22, 1], 0.36);
+      drawPart(meshes.bezelDecal, mat4Multiply(root, mat4Translate(0, 0.46, 0.237)), [1, 1, 1, 1], 0.36, 0.12, bezelDecalTex);
+      drawPart(meshes.screenWell, mat4Multiply(root, mat4Translate(0, 0.46, 0.236)), [0.05, 0.09, 0.10, 1], 0.42);
 
       // 4. Live game LCD display
-      drawPart(meshes.screenQuad, mat4Multiply(root, mat4Translate(0, 0.50, 0.271)), [1, 1, 1, 1], 0.12, 0.82, screenTex);
+      drawPart(meshes.screenQuad, mat4Multiply(root, mat4Translate(0, 0.46, 0.247)), [1, 1, 1, 1], 0.14, 0.86, screenTex);
 
-      // 5. Power LED (glowing green)
-      drawPart(meshes.led, mat4Multiply(root, mat4Translate(0.76, 1.33, 0.232)), [0.76, 0.95, 0.38, 1], 0.2, 0.85);
+      // 5. Power LED (recessed dark ring + glowing green lens inside PWR capsule)
+      drawPart(meshes.ledRing, mat4Multiply(root, mat4Translate(0.75, 1.31, 0.212)), [0.16, 0.25, 0.18, 1], 0.4);
+      drawPart(meshes.ledCore, mat4Multiply(root, mat4Translate(0.75, 1.31, 0.215)), [0.68, 0.94, 0.34, 1], 0.18, 0.88);
 
-      // 6. D-Pad well + interactive tilting D-Pad
-      drawPart(meshes.dpadWell, mat4Multiply(root, mat4Translate(-0.49, -0.58, 0.232)), [0.18, 0.24, 0.24, 0.35], 0.7);
-      const tiltX = (keys.has('DOWN') ? 0.16 : 0) - (keys.has('UP') ? 0.16 : 0);
-      const tiltY = (keys.has('RIGHT') ? 0.16 : 0) - (keys.has('LEFT') ? 0.16 : 0);
+      // 6. Interactive tilting D-Pad + directional arrows & center dimple
+      const tiltX = (keys.has('DOWN') ? 0.15 : 0) - (keys.has('UP') ? 0.15 : 0);
+      const tiltY = (keys.has('RIGHT') ? 0.15 : 0) - (keys.has('LEFT') ? 0.15 : 0);
       const dpadModel = mat4Multiply(
-        mat4Multiply(root, mat4Translate(-0.49, -0.58, 0.245)),
+        mat4Multiply(root, mat4Translate(-0.48, -0.58, 0.224)),
         mat4Multiply(mat4RotateX(tiltX), mat4RotateY(tiltY))
       );
-      drawPart(meshes.dpadV, dpadModel, [0.17, 0.24, 0.25, 1], 0.38);
-      drawPart(meshes.dpadH, dpadModel, [0.17, 0.24, 0.25, 1], 0.38);
+      drawPart(meshes.dpadV, dpadModel, [0.16, 0.23, 0.25, 1], 0.38);
+      drawPart(meshes.dpadH, dpadModel, [0.16, 0.23, 0.25, 1], 0.38);
+      drawPart(meshes.dpadDecal, mat4Multiply(dpadModel, mat4Translate(0, 0, 0.0385)), [1, 1, 1, 1], 0.4, 0.15, dpadDecalTex);
 
-      // 7. Interactive A & B buttons (press inward when held)
-      const bPress = keys.has('B') ? -0.032 : 0;
-      const aPress = keys.has('A') ? -0.032 : 0;
-      drawPart(meshes.faceBtn, mat4Multiply(root, mat4Translate(0.31, -0.63, 0.248 + bPress)), [...faceRgb, 1], 0.26);
-      drawPart(meshes.faceBtn, mat4Multiply(root, mat4Translate(0.67, -0.49, 0.248 + aPress)), [...faceRgb, 1], 0.26);
+      // 7. Interactive A & B buttons with white printed legends on caps
+      const bPress = keys.has('B') ? -0.028 : 0;
+      const aPress = keys.has('A') ? -0.028 : 0;
+      const bModel = mat4Multiply(root, mat4Translate(0.31, -0.64, 0.226 + bPress));
+      const aModel = mat4Multiply(root, mat4Translate(0.67, -0.50, 0.226 + aPress));
+      drawPart(meshes.faceBtn, bModel, [...faceRgb, 1], 0.28);
+      drawPart(meshes.faceBtnCap, mat4Multiply(bModel, mat4Translate(0, 0, 0.0425)), [1, 1, 1, 1], 0.3, 0.18, btnBTex);
+      drawPart(meshes.faceBtn, aModel, [...faceRgb, 1], 0.28);
+      drawPart(meshes.faceBtnCap, mat4Multiply(aModel, mat4Translate(0, 0, 0.0425)), [1, 1, 1, 1], 0.3, 0.18, btnATex);
 
       // 8. Interactive SELECT & START buttons
-      const selPress = keys.has('SELECT') ? -0.022 : 0;
-      const startPress = keys.has('START') ? -0.022 : 0;
-      const selModel = mat4Multiply(mat4Multiply(root, mat4Translate(-0.26, -1.16, 0.242 + selPress)), mat4RotateZ(0.34));
-      const startModel = mat4Multiply(mat4Multiply(root, mat4Translate(0.09, -1.16, 0.242 + startPress)), mat4RotateZ(0.34));
-      drawPart(meshes.sysBtn, selModel, [0.36, 0.43, 0.44, 1], 0.44);
-      drawPart(meshes.sysBtn, startModel, [0.36, 0.43, 0.44, 1], 0.44);
+      const selPress = keys.has('SELECT') ? -0.02 : 0;
+      const startPress = keys.has('START') ? -0.02 : 0;
+      const selModel = mat4Multiply(mat4Multiply(root, mat4Translate(-0.27, -1.16, 0.222 + selPress)), mat4RotateZ(0.34));
+      const startModel = mat4Multiply(mat4Multiply(root, mat4Translate(0.09, -1.16, 0.222 + startPress)), mat4RotateZ(0.34));
+      drawPart(meshes.sysBtn, selModel, [0.34, 0.41, 0.43, 1], 0.46);
+      drawPart(meshes.sysBtn, startModel, [0.34, 0.41, 0.43, 1], 0.46);
 
       // 9. Rear-inserted 3D Cartridge + label
-      drawPart(meshes.cartridge, mat4Multiply(root, mat4Translate(0, 0.96, -0.22)), [0.21, 0.28, 0.30, 1], 0.48);
-      drawPart(meshes.cartLabel, mat4Multiply(root, mat4Translate(0, 0.96, -0.298)), [1, 1, 1, 1], 0.32, 0.1, cartLabelTex);
+      drawPart(meshes.cartridge, mat4Multiply(root, mat4Translate(0, 0.96, -0.20)), [0.21, 0.28, 0.30, 1], 0.48);
+      drawPart(meshes.cartLabel, mat4Multiply(root, mat4Translate(0, 0.96, -0.272)), [1, 1, 1, 1], 0.32, 0.1, cartLabelTex);
     };
 
     raf = requestAnimationFrame(render);
@@ -448,6 +468,10 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
       Object.values(meshes).forEach(m => m.dispose());
       gl.deleteTexture(frontDecalTex);
       gl.deleteTexture(backDecalTex);
+      gl.deleteTexture(bezelDecalTex);
+      gl.deleteTexture(dpadDecalTex);
+      gl.deleteTexture(btnATex);
+      gl.deleteTexture(btnBTex);
       gl.deleteTexture(cartLabelTex);
       gl.deleteTexture(screenTex);
       gl.deleteProgram(program);
