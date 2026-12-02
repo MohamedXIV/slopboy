@@ -3,7 +3,7 @@
  * 2) Game-only mode START & SELECT buttons are pill-sized and never cropped.
  * 3) Fullscreen console view supports smooth player-controlled zoom.
  * 4) Light mode MODEL/001 badge keeps crisp contrast.
- * 5) Optional interactive 3D handheld view (360° orbit + live playable screen). */
+ * 5) Optional interactive 3D handheld view (360° orbit + live playable screen + 3D button raycast). */
 
 /* 1) Cartridge behind handheld body (v2-device-stage has isolation: isolate) */
 .v2-player .v2-hardware-body {
@@ -83,12 +83,12 @@
 }
 
 /* 3) Fullscreen console view zoom support + floating controls */
-.v2-device-stage:fullscreen:not(.v2-game-mode):not(.v2-3d-active) {
+.v2-device-stage:fullscreen:not(.v2-game-mode):not(.v2-3d-active):not(:has(.v2-3d-stage)) {
   overflow: auto;
   padding: 56px 24px 36px;
 }
 
-.v2-device-stage:fullscreen:not(.v2-game-mode):not(.v2-3d-active) .v2-hardware-body {
+.v2-device-stage:fullscreen:not(.v2-game-mode):not(.v2-3d-active):not(:has(.v2-3d-stage)) .v2-hardware-body {
   max-height: none;
   transform: scale(var(--v2-fs-zoom, 1));
   transform-origin: center center;
@@ -145,10 +145,10 @@
 }
 
 /* 5) Optional Interactive 3D Handheld Stage
- * Keep .v2-hardware-body in flow (hidden) so .v2-device-stage keeps its exact
- * 2D height with zero layout shift, and mount .v2-3d-stage/.v2-3d-canvas as an
- * absolute overlay so updating canvas pixel dimensions can never feed back into
- * container height. */
+ * Match both :has(.v2-3d-stage) and .v2-3d-active so switching shell themes/palettes
+ * (which re-renders V2DevicePlayer's className) can never reveal the 2D console behind 3D. */
+.v2-device-stage:has(.v2-3d-stage) .v2-hardware-body,
+.v2-device-stage:has(.v2-3d-fallback) .v2-hardware-body,
 .v2-device-stage.v2-3d-active .v2-hardware-body {
   opacity: 0;
   visibility: hidden;
@@ -174,7 +174,11 @@
   touch-action: none;
 }
 
-.v2-3d-canvas:active {
+.v2-3d-canvas.is-hover-btn {
+  cursor: pointer;
+}
+
+.v2-3d-canvas:active:not(.is-hover-btn) {
   cursor: grabbing;
 }
 
@@ -242,7 +246,7 @@
     animation: none;
     opacity: 0;
   }
-  .v2-device-stage:fullscreen:not(.v2-game-mode):not(.v2-3d-active) .v2-hardware-body {
+  .v2-device-stage:fullscreen:not(.v2-game-mode):not(.v2-3d-active):not(:has(.v2-3d-stage)) .v2-hardware-body {
     transition: none;
   }
 }

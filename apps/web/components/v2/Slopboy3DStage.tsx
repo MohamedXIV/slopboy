@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect,useRef,useState,type PointerEvent as ReactPointerEvent,type WheelEvent as ReactWheelEvent} from 'react';
+import {useEffect,useRef,useState,type MouseEvent as ReactMouseEvent,type PointerEvent as ReactPointerEvent,type WheelEvent as ReactWheelEvent} from 'react';
 import {
   createBeveledCylinder,
   createQuad,
@@ -103,13 +103,33 @@ void main() {
 }
 `;
 
-const KEY_INPUTS: Record<string, string> = {
+type HandheldButton = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT' | 'A' | 'B' | 'START' | 'SELECT';
+
+const KEY_INPUTS: Record<string, HandheldButton> = {
   ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT',
   KeyW: 'UP', KeyS: 'DOWN', KeyA: 'LEFT', KeyD: 'RIGHT',
   KeyZ: 'A', KeyJ: 'A', Space: 'A',
   KeyX: 'B', KeyK: 'B', ShiftLeft: 'B',
   Enter: 'START', Backspace: 'SELECT',
 };
+
+const BUTTON_TO_KEY: Record<HandheldButton, {key: string; code: string}> = {
+  UP: {key: 'ArrowUp', code: 'ArrowUp'},
+  DOWN: {key: 'ArrowDown', code: 'ArrowDown'},
+  LEFT: {key: 'ArrowLeft', code: 'ArrowLeft'},
+  RIGHT: {key: 'ArrowRight', code: 'ArrowRight'},
+  A: {key: 'z', code: 'KeyZ'},
+  B: {key: 'x', code: 'KeyX'},
+  START: {key: 'Enter', code: 'Enter'},
+  SELECT: {key: 'Backspace', code: 'Backspace'},
+};
+
+const DPAD_BUTTONS = new Set<HandheldButton>(['UP', 'DOWN', 'LEFT', 'RIGHT']);
+
+function dispatchHandheldKey(btn: HandheldButton, type: 'keydown' | 'keyup') {
+  const {key, code} = BUTTON_TO_KEY[btn];
+  window.dispatchEvent(new KeyboardEvent(type, {key, code, bubbles: true}));
+}
 
 interface GpuMesh {
   vao: WebGLVertexArrayObject;
@@ -199,10 +219,80 @@ function createTextureFromCanvas(gl: WebGL2RenderingContext, source: HTMLCanvasE
   return tex;
 }
 
+/** Raycasts screen coordinates onto the handheld's local front button plane (z = 0.25). */
+function pickHandheldButton(
+  clientX: number,
+  clientY: number,
+  rect: DOMRect,
+  yaw: number,
+  pitch: number,
+  distance: number
+): HandheldButton | null {
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const ndcY = 1 - ((clientY - rect.top) / rect.height) * 2;
+  const aspect = rect.width / rect.height;
+  const tanHalfFov = Math.tan((38 * Math.PI) / 360);
+
+  // World-space ray from camera (0, 0, distance)
+  const dxW = ndcX * aspect * tanHalfFov;
+  const dyW = ndcY * tanHalfFov;
+  const dzW = -1;
+
+  // Inverse of root = Rx(pitch) * Ry(yaw) is Ry(-yaw) * Rx(-pitch)
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const toLocal = (x: number, y: number, z: number): [number, number, number] => {
+    const y1 = cp * y + sp * z;
+    const z1 = -sp * y + cp * z;
+    return [cy * x - sy * z1, y1, sy * x + cy * z1];
+  };
+
+  const [ox, oy, oz] = toLocal(0, 0, distance);
+  const [dx, dy, dz] = toLocal(dxW, dyW, dzW);
+
+  // Ignore clicks from behind the handheld or grazing angles
+  const buttonPlaneZ = 0.25;
+  if (oz <= buttonPlaneZ || dz >= -0.05) return null;
+  const t = (buttonPlaneZ - oz) / dz;
+  if (t <= 0) return null;
+
+  const lx = ox + dx * t;
+  const ly = oy + dy * t;
+
+  // A button at (0.67, -0.50)
+  if (Math.hypot(lx - 0.67, ly + 0.50) <= 0.175) return 'A';
+  // B button at (0.31, -0.64)
+  if (Math.hypot(lx - 0.31, ly + 0.64) <= 0.175) return 'B';
+
+  // D-Pad centered at (-0.48, -0.58)
+  const dpx = lx + 0.48;
+  const dpy = ly + 0.58;
+  if (Math.abs(dpx) <= 0.285 && Math.abs(dpy) <= 0.285 && Math.hypot(dpx, dpy) >= 0.05) {
+    if (Math.abs(dpx) > Math.abs(dpy)) return dpx > 0 ? 'RIGHT' : 'LEFT';
+    return dpy > 0 ? 'UP' : 'DOWN';
+  }
+
+  // SELECT (-0.27, -1.16) & START (0.09, -1.16), tilted +0.34 rad
+  const cs = Math.cos(-0.34), ss = Math.sin(-0.34);
+  const testSys = (cx: number, cyPos: number) => {
+    const rx = lx - cx;
+    const ry = ly - cyPos;
+    const ux = cs * rx - ss * ry;
+    const uy = ss * rx + cs * ry;
+    return Math.abs(ux) <= 0.145 && Math.abs(uy) <= 0.085;
+  };
+  if (testSys(-0.27, -1.16)) return 'SELECT';
+  if (testSys(0.09, -1.16)) return 'START';
+
+  return null;
+}
+
 export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [webglError, setWebglError] = useState(false);
+  const [hoverBtn, setHoverBtn] = useState(false);
 
   // Orbit state stored in refs for zero-re-render 60fps animation
   const orbitRef = useRef({
@@ -212,11 +302,12 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
     targetYaw: 0.16,
     targetPitch: 0.05,
     targetDistance: 5.15,
-    dragging: false,
+    draggingPointerId: null as number | null,
     lastX: 0,
     lastY: 0,
   });
-  const pressedRef = useRef(new Set<string>());
+  const pressedRef = useRef(new Set<HandheldButton>());
+  const pointerButtonsRef = useRef(new Map<number, HandheldButton>());
 
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
@@ -227,14 +318,21 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
       const btn = KEY_INPUTS[e.code];
       if (btn) pressedRef.current.delete(btn);
     };
-    const onBlur = () => pressedRef.current.clear();
+    const releaseAllPointers = () => {
+      pointerButtonsRef.current.forEach(btn => {
+        dispatchHandheldKey(btn, 'keyup');
+      });
+      pointerButtonsRef.current.clear();
+      pressedRef.current.clear();
+    };
     window.addEventListener('keydown', onDown);
     window.addEventListener('keyup', onUp);
-    window.addEventListener('blur', onBlur);
+    window.addEventListener('blur', releaseAllPointers);
     return () => {
+      releaseAllPointers();
       window.removeEventListener('keydown', onDown);
       window.removeEventListener('keyup', onUp);
-      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('blur', releaseAllPointers);
     };
   }, []);
 
@@ -513,25 +611,86 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
     };
   }, [stageEl]);
 
+  const hitTestPointer = (clientX: number, clientY: number): HandheldButton | null => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const o = orbitRef.current;
+    return pickHandheldButton(clientX, clientY, canvas.getBoundingClientRect(), o.yaw, o.pitch, o.distance);
+  };
+
   const onPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
-    orbitRef.current.dragging = true;
-    orbitRef.current.lastX = e.clientX;
-    orbitRef.current.lastY = e.clientY;
-  };
-  const onPointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const hit = hitTestPointer(e.clientX, e.clientY);
+    if (hit) {
+      pointerButtonsRef.current.set(e.pointerId, hit);
+      pressedRef.current.add(hit);
+      dispatchHandheldKey(hit, 'keydown');
+      return;
+    }
     const o = orbitRef.current;
-    if (!o.dragging) return;
-    const dx = e.clientX - o.lastX;
-    const dy = e.clientY - o.lastY;
-    o.lastX = e.clientX;
-    o.lastY = e.clientY;
-    o.targetYaw += dx * 0.01;
-    o.targetPitch = Math.max(-1.25, Math.min(1.25, o.targetPitch + dy * 0.01));
+    if (o.draggingPointerId === null) {
+      o.draggingPointerId = e.pointerId;
+      o.lastX = e.clientX;
+      o.lastY = e.clientY;
+    }
   };
-  const onPointerUp = () => {
-    orbitRef.current.dragging = false;
+
+  const onPointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    // Slide-across support for the 3D D-Pad
+    const activeBtn = pointerButtonsRef.current.get(e.pointerId);
+    if (activeBtn) {
+      if (DPAD_BUTTONS.has(activeBtn)) {
+        const nextHit = hitTestPointer(e.clientX, e.clientY);
+        if (nextHit && DPAD_BUTTONS.has(nextHit) && nextHit !== activeBtn) {
+          dispatchHandheldKey(activeBtn, 'keyup');
+          pressedRef.current.delete(activeBtn);
+          pointerButtonsRef.current.set(e.pointerId, nextHit);
+          pressedRef.current.add(nextHit);
+          dispatchHandheldKey(nextHit, 'keydown');
+        }
+      }
+      return;
+    }
+
+    const o = orbitRef.current;
+    if (o.draggingPointerId === e.pointerId) {
+      const dx = e.clientX - o.lastX;
+      const dy = e.clientY - o.lastY;
+      o.lastX = e.clientX;
+      o.lastY = e.clientY;
+      o.targetYaw += dx * 0.01;
+      o.targetPitch = Math.max(-1.25, Math.min(1.25, o.targetPitch + dy * 0.01));
+      return;
+    }
+
+    if (e.pointerType === 'mouse') {
+      const overBtn = Boolean(hitTestPointer(e.clientX, e.clientY));
+      setHoverBtn(prev => (prev === overBtn ? prev : overBtn));
+    }
   };
+
+  const onPointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const activeBtn = pointerButtonsRef.current.get(e.pointerId);
+    if (activeBtn) {
+      pointerButtonsRef.current.delete(e.pointerId);
+      const stillHeldByOtherPointer = Array.from(pointerButtonsRef.current.values()).includes(activeBtn);
+      if (!stillHeldByOtherPointer) {
+        pressedRef.current.delete(activeBtn);
+        dispatchHandheldKey(activeBtn, 'keyup');
+      }
+      return;
+    }
+    if (orbitRef.current.draggingPointerId === e.pointerId) {
+      orbitRef.current.draggingPointerId = null;
+    }
+  };
+
+  const onDoubleClick = (e: ReactMouseEvent<HTMLCanvasElement>) => {
+    // Do not reset camera when rapidly double-tapping a playable 3D button
+    if (hitTestPointer(e.clientX, e.clientY)) return;
+    setPreset(0, 0, 4.95);
+  };
+
   const onWheel = (e: ReactWheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     const o = orbitRef.current;
@@ -560,13 +719,13 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
     <div ref={containerRef} className="v2-3d-stage" data-testid="slopboy-3d-stage">
       <canvas
         ref={canvasRef}
-        className="v2-3d-canvas"
-        aria-label="Interactive 3D Slopboy 1000 handheld. Drag to rotate 360 degrees, scroll to zoom, and play with keyboard or gamepad."
+        className={'v2-3d-canvas' + (hoverBtn ? ' is-hover-btn' : '')}
+        aria-label="Interactive 3D Slopboy 1000 handheld. Tap or click the 3D buttons to play, drag anywhere else to rotate 360 degrees, and scroll to zoom."
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        onDoubleClick={() => setPreset(0, 0, 4.95)}
+        onDoubleClick={onDoubleClick}
         onWheel={onWheel}
       />
       <div className="v2-3d-hud-bar" role="group" aria-label="3D view camera controls">
