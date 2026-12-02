@@ -22,6 +22,8 @@ import {
   renderDpadDecal,
   renderFaceButtonCap,
   renderFrontDecal,
+  shellLuminance,
+  type ShellPalette,
 } from './slopboy-3d-textures';
 
 const VERT_SRC = `#version 300 es
@@ -56,6 +58,7 @@ in vec2 vUv;
 
 uniform vec3 uCameraPos;
 uniform vec4 uColor;
+uniform vec3 uShadowTint;
 uniform float uRoughness;
 uniform float uEmissive;
 uniform int uUseTexture;
@@ -74,7 +77,7 @@ void main() {
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCameraPos - vWorldPos);
 
-  // Calibrated 3-point studio lighting preserving matte Studio Bone tone
+  // Calibrated 3-point studio lighting preserving each shell finish
   vec3 L1 = normalize(vec3(2.4, 3.4, 4.4));
   vec3 L2 = normalize(vec3(-3.2, 1.0, 2.6));
   vec3 L3 = normalize(vec3(0.3, 2.0, -4.2));
@@ -91,7 +94,7 @@ void main() {
   float spec2 = pow(max(dot(N, H2), 0.0), shininess * 0.6) * specStrength * 0.4;
   float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.4) * (0.11 * (1.0 - uRoughness * 0.55));
 
-  vec3 hemi = mix(vec3(0.24, 0.27, 0.27), vec3(0.40, 0.42, 0.40), N.y * 0.5 + 0.5);
+  vec3 hemi = mix(uShadowTint, vec3(0.40, 0.42, 0.40), N.y * 0.5 + 0.5);
   vec3 lit = base.rgb * (hemi + diff1 * vec3(0.56, 0.55, 0.52) + diff2 * vec3(0.18, 0.21, 0.23) + diff3 * vec3(0.26, 0.30, 0.28));
   lit += vec3(1.0, 0.99, 0.96) * (spec1 + spec2) + vec3(0.84, 0.92, 0.86) * fresnel;
 
@@ -197,6 +200,7 @@ function createTextureFromCanvas(gl: WebGL2RenderingContext, source: HTMLCanvasE
 }
 
 export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [webglError, setWebglError] = useState(false);
 
@@ -235,8 +239,9 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
   }, []);
 
   useEffect(() => {
+    const container = containerRef.current;
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!container || !canvas) return;
     const gl = canvas.getContext('webgl2', {antialias: true, alpha: true, powerPreference: 'high-performance'});
     if (!gl) {
       setWebglError(true);
@@ -270,12 +275,13 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
       cartLabel: uploadMesh(gl, createQuad(1.04, 1.0, true)),
     };
 
-    const readShellColors = () => {
+    const readShellColors = (): ShellPalette => {
       const cs = getComputedStyle(stageEl);
       return {
-        shell: cs.getPropertyValue('--v2-shell').trim() || '#d7d1c1',
+        shell: cs.getPropertyValue('--v2-shell').trim() || '#d9d1bc',
+        shadow: cs.getPropertyValue('--v2-shadow').trim() || '#9eaa9c',
         ink: cs.getPropertyValue('--v2-ink').trim() || '#283b3e',
-        face: cs.getPropertyValue('--v2-face').trim() || '#c7695c',
+        face: cs.getPropertyValue('--v2-face').trim() || '#c36b5d',
       };
     };
 
@@ -283,6 +289,7 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
     const gameTitle = titleEl?.textContent?.trim() || 'SLOPBOY';
 
     let currentColors = readShellColors();
+    let themeDirty = false;
     let frontDecalTex = createTextureFromCanvas(gl, renderFrontDecal(currentColors, gameTitle), false);
     let backDecalTex = createTextureFromCanvas(gl, renderBackDecal(currentColors), false);
     const bezelDecalTex = createTextureFromCanvas(gl, renderBezelDecal(), false);
@@ -290,6 +297,12 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
     const btnATex = createTextureFromCanvas(gl, renderFaceButtonCap('A'), false);
     const btnBTex = createTextureFromCanvas(gl, renderFaceButtonCap('B'), false);
     const cartLabelTex = createTextureFromCanvas(gl, renderCartridgeLabel(gameTitle, '#5b7f6e'), false);
+
+    // Watch stageEl style/class changes so switching shell finishes updates 3D on the very next frame
+    const themeObserver = new MutationObserver(() => {
+      themeDirty = true;
+    });
+    themeObserver.observe(stageEl, {attributes: true, attributeFilter: ['style', 'class']});
 
     // Live game screen texture
     const screenTex = gl.createTexture()!;
@@ -305,17 +318,22 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
       model: gl.getUniformLocation(program, 'uModel'),
       cam: gl.getUniformLocation(program, 'uCameraPos'),
       color: gl.getUniformLocation(program, 'uColor'),
+      shadowTint: gl.getUniformLocation(program, 'uShadowTint'),
       rough: gl.getUniformLocation(program, 'uRoughness'),
       emissive: gl.getUniformLocation(program, 'uEmissive'),
       useTex: gl.getUniformLocation(program, 'uUseTexture'),
       tex: gl.getUniformLocation(program, 'uTexture'),
     };
 
+    // Measure the out-of-flow container (never the canvas itself) so setting
+    // canvas.width / canvas.height can never cause a ResizeObserver feedback loop.
     const syncSize = () => {
-      const rect = canvas.getBoundingClientRect();
+      const cssW = container.clientWidth;
+      const cssH = container.clientHeight;
+      if (cssW < 10 || cssH < 10) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.max(1, Math.round(rect.width * dpr));
-      const h = Math.max(1, Math.round(rect.height * dpr));
+      const w = Math.min(4096, Math.round(cssW * dpr));
+      const h = Math.min(4096, Math.round(cssH * dpr));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
@@ -323,10 +341,10 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
     };
     syncSize();
     const ro = new ResizeObserver(syncSize);
-    ro.observe(canvas);
+    ro.observe(container);
 
-    let shellCheckFrame = 0;
     let raf = 0;
+    const defaultHemiBottom: [number, number, number] = [0.24, 0.27, 0.27];
 
     const drawPart = (
       mesh: GpuMesh,
@@ -334,10 +352,12 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
       color: [number, number, number, number],
       roughness: number,
       emissive = 0,
-      texture: WebGLTexture | null = null
+      texture: WebGLTexture | null = null,
+      shadowTint: [number, number, number] = defaultHemiBottom
     ) => {
       gl.uniformMatrix4fv(loc.model, false, model);
       gl.uniform4f(loc.color, color[0], color[1], color[2], color[3]);
+      gl.uniform3f(loc.shadowTint, shadowTint[0], shadowTint[1], shadowTint[2]);
       gl.uniform1f(loc.rough, roughness);
       gl.uniform1f(loc.emissive, emissive);
       if (texture) {
@@ -355,10 +375,16 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
     const render = () => {
       raf = requestAnimationFrame(render);
 
-      // Re-check shell palette periodically so switching shells updates the 3D model live
-      if (++shellCheckFrame % 20 === 0) {
+      // Instantly rebuild shell decals whenever CSS palette variables change
+      if (themeDirty) {
+        themeDirty = false;
         const next = readShellColors();
-        if (next.shell !== currentColors.shell || next.face !== currentColors.face) {
+        if (
+          next.shell !== currentColors.shell ||
+          next.shadow !== currentColors.shadow ||
+          next.ink !== currentColors.ink ||
+          next.face !== currentColors.face
+        ) {
           currentColors = next;
           gl.deleteTexture(frontDecalTex);
           gl.deleteTexture(backDecalTex);
@@ -403,16 +429,24 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
       gl.uniform3f(loc.cam, camPos[0], camPos[1], camPos[2]);
 
       const root = mat4Multiply(mat4RotateX(o.pitch), mat4RotateY(o.yaw));
-      const shellRgb = hexToRgb(currentColors.shell, [0.84, 0.82, 0.76]);
-      const faceRgb = hexToRgb(currentColors.face, [0.78, 0.41, 0.36]);
+      const shellRgb = hexToRgb(currentColors.shell, [0.85, 0.82, 0.74]);
+      const shadowRgb = hexToRgb(currentColors.shadow, [0.62, 0.67, 0.61]);
+      const faceRgb = hexToRgb(currentColors.face, [0.76, 0.42, 0.36]);
+      const isDarkShell = shellLuminance(currentColors.shell) < 0.22;
+      const shellRoughness = isDarkShell ? 0.46 : 0.68;
+      const chassisShadowTint: [number, number, number] = [
+        shadowRgb[0] * 0.42,
+        shadowRgb[1] * 0.42,
+        shadowRgb[2] * 0.42,
+      ];
       const keys = pressedRef.current;
 
-      // 1. Main chassis (matte Studio Bone, crisp subtle bevel)
-      drawPart(meshes.chassis, root, [...shellRgb, 1], 0.68);
+      // 1. Main chassis (matte/satin finish + --v2-shadow underside tint)
+      drawPart(meshes.chassis, root, [...shellRgb, 1], shellRoughness, 0, null, chassisShadowTint);
 
       // 2. Printed front & back decals
-      drawPart(meshes.frontDecal, mat4Multiply(root, mat4Translate(0, 0, 0.212)), [1, 1, 1, 1], 0.68, 0, frontDecalTex);
-      drawPart(meshes.backDecal, mat4Multiply(root, mat4Translate(0, 0, -0.212)), [1, 1, 1, 1], 0.68, 0, backDecalTex);
+      drawPart(meshes.frontDecal, mat4Multiply(root, mat4Translate(0, 0, 0.212)), [1, 1, 1, 1], shellRoughness, 0, frontDecalTex);
+      drawPart(meshes.backDecal, mat4Multiply(root, mat4Translate(0, 0, -0.212)), [1, 1, 1, 1], shellRoughness, 0, backDecalTex);
 
       // 3. Recessed dark screen bezel, bezel typography decal, and LCD cavity
       drawPart(meshes.bezel, mat4Multiply(root, mat4Translate(0, 0.46, 0.214)), [0.14, 0.20, 0.22, 1], 0.36);
@@ -465,6 +499,7 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
+      themeObserver.disconnect();
       Object.values(meshes).forEach(m => m.dispose());
       gl.deleteTexture(frontDecalTex);
       gl.deleteTexture(backDecalTex);
@@ -522,7 +557,7 @@ export default function Slopboy3DStage({stageEl}: {stageEl: HTMLElement}) {
   }
 
   return (
-    <div className="v2-3d-stage" data-testid="slopboy-3d-stage">
+    <div ref={containerRef} className="v2-3d-stage" data-testid="slopboy-3d-stage">
       <canvas
         ref={canvasRef}
         className="v2-3d-canvas"

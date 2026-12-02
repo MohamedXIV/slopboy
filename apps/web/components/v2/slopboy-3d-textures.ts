@@ -3,12 +3,25 @@
  * Faithfully mirrors the flagship 2D shell: perimeter groove, top cart bar with
  * detents, branding, optical LCD bezel typography, D-pad arrows & center dimple,
  * A/B cap legends, speaker grille, rear cartridge bay, battery cover, and serial plates.
+ * Automatically adapts engraving contrast for light and dark shell finishes.
  */
 
 export interface ShellPalette {
   shell: string;
+  shadow: string;
   ink: string;
   face: string;
+}
+
+export function shellLuminance(hex: string): number {
+  const clean = hex.trim().replace('#', '');
+  if (clean.length !== 6) return 0.7;
+  const n = parseInt(clean, 16);
+  if (!Number.isFinite(n)) return 0.7;
+  const r = ((n >> 16) & 255) / 255;
+  const g = ((n >> 8) & 255) / 255;
+  const b = (n & 255) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 export function renderFrontDecal(palette: ShellPalette, gameLabel: string): HTMLCanvasElement {
@@ -18,35 +31,44 @@ export function renderFrontDecal(palette: ShellPalette, gameLabel: string): HTML
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
+  const isDark = shellLuminance(palette.shell) < 0.22;
+  const grooveDark = isDark ? 'rgba(0,0,0,0.34)' : 'rgba(0,0,0,0.14)';
+  const grooveLight = isDark ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.28)';
+  const recessFill = isDark ? 'rgba(0,0,0,0.26)' : 'rgba(0,0,0,0.08)';
+  const pillFill = isDark ? 'rgba(0,0,0,0.28)' : 'rgba(0,0,0,0.11)';
+  const recessStroke = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.10)';
+  const textAlpha = isDark ? 0.84 : 0.64;
+  const subtleAlpha = isDark ? 0.72 : 0.54;
+
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   // Crisp inner perimeter seam matching the 2D shell lip
-  ctx.strokeStyle = 'rgba(0,0,0,0.14)';
+  ctx.strokeStyle = grooveDark;
   ctx.lineWidth = 3.5;
   roundRectPath(ctx, 22, 22, 980, 1604, 72);
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.strokeStyle = grooveLight;
   ctx.lineWidth = 2;
   roundRectPath(ctx, 26, 26, 972, 1596, 68);
   ctx.stroke();
 
   // Top cartridge slot recessed bar with left/right detent notches
-  ctx.fillStyle = 'rgba(0,0,0,0.10)';
+  ctx.fillStyle = pillFill;
   roundRectPath(ctx, 118, 28, 788, 48, 16);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+  ctx.strokeStyle = recessStroke;
   ctx.lineWidth = 2;
   ctx.stroke();
 
   // Left & right detent notches inside the top cartridge bar
-  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fillStyle = isDark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.22)';
   roundRectPath(ctx, 154, 48, 62, 8, 4);
   ctx.fill();
   roundRectPath(ctx, 808, 48, 62, 8, 4);
   ctx.fill();
 
   ctx.fillStyle = palette.ink;
-  ctx.globalAlpha = 0.68;
+  ctx.globalAlpha = textAlpha;
   ctx.font = '800 22px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -59,46 +81,51 @@ export function renderFrontDecal(palette: ShellPalette, gameLabel: string): HTML
   ctx.font = '900 46px system-ui, -apple-system, sans-serif';
   ctx.fillText('SLOPBOY', 78, 144);
 
-  ctx.fillStyle = 'rgba(0,0,0,0.12)';
+  ctx.fillStyle = pillFill;
   roundRectPath(ctx, 304, 123, 84, 34, 8);
   ctx.fill();
+  if (isDark) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
   ctx.fillStyle = palette.ink;
   ctx.font = '800 22px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.textAlign = 'center';
   ctx.fillText('1000', 346, 141);
 
   ctx.textAlign = 'left';
-  ctx.globalAlpha = 0.56;
+  ctx.globalAlpha = subtleAlpha;
   ctx.font = '700 20px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillText('POCKET SYSTEM', 406, 142);
   ctx.globalAlpha = 1;
 
   // Power badge capsule around the 3D LED
-  ctx.fillStyle = 'rgba(0,0,0,0.10)';
+  ctx.fillStyle = pillFill;
   roundRectPath(ctx, 796, 118, 144, 46, 23);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+  ctx.strokeStyle = recessStroke;
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.fillStyle = palette.ink;
-  ctx.globalAlpha = 0.72;
+  ctx.globalAlpha = textAlpha;
   ctx.font = '800 20px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.textAlign = 'left';
   ctx.fillText('PWR', 820, 142);
   ctx.globalAlpha = 1;
 
   // Subtle recessed circular dish behind D-Pad
-  ctx.fillStyle = 'rgba(0,0,0,0.065)';
+  ctx.fillStyle = recessFill;
   ctx.beginPath();
   ctx.arc(262, 1126, 158, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+  ctx.strokeStyle = recessStroke;
   ctx.lineWidth = 2.5;
   ctx.stroke();
 
   // Label under D-Pad
   ctx.fillStyle = palette.ink;
-  ctx.globalAlpha = 0.54;
+  ctx.globalAlpha = subtleAlpha;
   ctx.textAlign = 'center';
   ctx.font = '700 19px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillText('DIRECTIONAL', 262, 1318);
@@ -107,22 +134,22 @@ export function renderFrontDecal(palette: ShellPalette, gameLabel: string): HTML
   ctx.save();
   ctx.translate(756, 1114);
   ctx.rotate(-0.34);
-  ctx.fillStyle = 'rgba(0,0,0,0.075)';
+  ctx.fillStyle = recessFill;
   roundRectPath(ctx, -184, -84, 368, 168, 84);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,0.09)';
+  ctx.strokeStyle = recessStroke;
   ctx.lineWidth = 2.5;
   ctx.stroke();
   ctx.restore();
 
   // Etched B and A labels tucked below each button inside/beside the pill
-  ctx.globalAlpha = 0.62;
+  ctx.globalAlpha = textAlpha;
   ctx.font = '800 20px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillText('B', 680, 1254);
   ctx.fillText('A', 862, 1182);
 
   // SELECT / START labels positioned cleanly underneath the tilted rubber pills
-  ctx.globalAlpha = 0.58;
+  ctx.globalAlpha = subtleAlpha;
   ctx.font = '800 19px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillText('SELECT', 368, 1498);
   ctx.fillText('START', 554, 1498);
@@ -134,10 +161,10 @@ export function renderFrontDecal(palette: ShellPalette, gameLabel: string): HTML
   ctx.globalAlpha = 1;
   for (let i = 0; i < 6; i++) {
     const sx = -92 + i * 32;
-    ctx.fillStyle = 'rgba(0,0,0,0.52)';
+    ctx.fillStyle = isDark ? 'rgba(0,0,0,0.68)' : 'rgba(0,0,0,0.52)';
     roundRectPath(ctx, sx, -38, 13, 76, 6.5);
     ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.22)';
     roundRectPath(ctx, sx + 11, -34, 3, 68, 1.5);
     ctx.fill();
   }
@@ -145,7 +172,7 @@ export function renderFrontDecal(palette: ShellPalette, gameLabel: string): HTML
 
   // Footer serial etching (no 2.0 branding)
   ctx.fillStyle = palette.ink;
-  ctx.globalAlpha = 0.46;
+  ctx.globalAlpha = subtleAlpha;
   ctx.font = '700 19px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.textAlign = 'left';
   ctx.fillText('GEN 01 · POCKET', 82, 1572);
@@ -289,10 +316,16 @@ export function renderBackDecal(palette: ShellPalette): HTMLCanvasElement {
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
+  const isDark = shellLuminance(palette.shell) < 0.22;
+  const seamStroke = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.14)';
+  const bayFill = isDark ? 'rgba(0,0,0,0.28)' : 'rgba(0,0,0,0.09)';
+  const doorFill = isDark ? 'rgba(0,0,0,0.20)' : 'rgba(0,0,0,0.05)';
+  const doorStroke = isDark ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.20)';
+
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   // Outer perimeter seam
-  ctx.strokeStyle = 'rgba(0,0,0,0.14)';
+  ctx.strokeStyle = seamStroke;
   ctx.lineWidth = 4;
   roundRectPath(ctx, 26, 26, 972, 1596, 72);
   ctx.stroke();
@@ -302,11 +335,11 @@ export function renderBackDecal(palette: ShellPalette): HTMLCanvasElement {
     [98, 108], [926, 108], [98, 1534], [926, 1534],
   ];
   for (const [sx, sy] of screws) {
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillStyle = isDark ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0.22)';
     ctx.beginPath();
     ctx.arc(sx, sy, 20, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.42)';
+    ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.42)';
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(sx - 10, sy);
@@ -317,15 +350,15 @@ export function renderBackDecal(palette: ShellPalette): HTMLCanvasElement {
   }
 
   // Cartridge bay outline on upper back
-  ctx.fillStyle = 'rgba(0,0,0,0.09)';
+  ctx.fillStyle = bayFill;
   roundRectPath(ctx, 186, 48, 652, 560, 28);
   ctx.fill();
 
   // Center regulatory / hardware spec sticker
-  ctx.fillStyle = 'rgba(20, 34, 36, 0.88)';
+  ctx.fillStyle = 'rgba(20, 34, 36, 0.92)';
   roundRectPath(ctx, 212, 668, 600, 178, 18);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(209, 233, 157, 0.32)';
+  ctx.strokeStyle = 'rgba(209, 233, 157, 0.36)';
   ctx.lineWidth = 3;
   ctx.stroke();
 
@@ -341,21 +374,21 @@ export function renderBackDecal(palette: ShellPalette): HTMLCanvasElement {
   ctx.fillText('IMAGINARY HANDHELDS · REAL TINY GAMES', 512, 804);
 
   // Lower battery compartment door
-  ctx.strokeStyle = 'rgba(0,0,0,0.20)';
+  ctx.strokeStyle = doorStroke;
   ctx.lineWidth = 4;
-  ctx.fillStyle = 'rgba(0,0,0,0.05)';
+  ctx.fillStyle = doorFill;
   roundRectPath(ctx, 196, 916, 632, 594, 30);
   ctx.fill();
   ctx.stroke();
 
   // Battery door grip ridges & arrow
-  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  ctx.fillStyle = isDark ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.16)';
   for (let i = 0; i < 4; i++) {
     roundRectPath(ctx, 430, 956 + i * 16, 164, 7, 4);
     ctx.fill();
   }
   ctx.fillStyle = palette.ink;
-  ctx.globalAlpha = 0.5;
+  ctx.globalAlpha = isDark ? 0.68 : 0.50;
   ctx.font = '800 20px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillText('▼ OPEN · 2×AA IMAGINARY', 512, 1054);
   ctx.globalAlpha = 1;
