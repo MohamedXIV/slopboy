@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import test from 'node:test';
 import { createMcpAuth } from '@neon/oauth/mcp';
 import { createMetadataHandlers, withMcpAuth } from '@neon/oauth/mcp/next';
-import { createDevMcpHandlers, readDevOAuthConfig } from '../apps/web/lib/mcp/dev-oauth.ts';
+import { createDevMcpHandlers, readDevOAuthConfig, isDevResourceOrigin } from '../apps/web/lib/mcp/dev-oauth.ts';
 
 test('Neon OAuth SDK protects a read-only MCP fixture using discovery and EdDSA', async t => {
   const keys = generateKeyPairSync('ed25519');
@@ -198,4 +198,19 @@ test('the development endpoint requires a preview deployment and explicit HTTPS 
     { MCP_DEV_OAUTH_ISSUER: 'http://issuer.example/app/auth' },
     { MCP_DEV_OAUTH_RESOURCE: 'https://slopboy.example/api/mcp' },
   ]) assert.equal(readDevOAuthConfig({ ...env, ...changes }), undefined);
+});
+
+
+test('root discovery is restricted to the configured dev resource origin', () => {
+  const env = {
+    VERCEL_ENV: 'preview', MCP_DEV_OAUTH_ENABLED: '1',
+    MCP_DEV_OAUTH_ISSUER: 'https://issuer.example/auth',
+    MCP_DEV_OAUTH_RESOURCE: 'https://slopboy-dev.example/api/mcp/dev',
+  };
+  const url = 'https://slopboy-dev.example/.well-known/oauth-protected-resource';
+  assert.equal(isDevResourceOrigin(url, env), true);
+  assert.equal(isDevResourceOrigin('https://other.example/.well-known/oauth-protected-resource', env), false);
+  assert.equal(isDevResourceOrigin(url, {...env, VERCEL_ENV: 'production'}), false);
+  assert.equal(isDevResourceOrigin(url, {...env, MCP_DEV_OAUTH_ENABLED: '0'}), false);
+  assert.equal(isDevResourceOrigin('invalid', env), false);
 });

@@ -74,3 +74,15 @@ Google snapshots tool schemas for registered apps; freeze/version production
 endpoints before directory submission. The Preview catalog has no write tools.
 
 This spike requires no database migration. To disable the dev route, remove its Preview enable flag and redeploy. Reverting the PR removes the route and its tests. [Issue #30](https://github.com/MohamedXIV/slopboy/issues/30) tracks the full private-draft flow after OAuth acceptance and write integration.
+
+
+### Stable development origin and root discovery
+
+The development resource is now `https://slopboy-dev.vercel.app/api/mcp/dev`,
+with login and consent on that same origin. The Preview-only branch domain
+follows new deployments. The root `/.well-known/oauth-protected-resource`
+route delegates to the dev SDK metadata on that configured origin only;
+other origins and Production retain their existing behavior. Both root and
+path-specific documents must advertise the same exact resource and issuer.
+Live Gemini account linking still requires acceptance testing. No write access
+is enabled by these changes.

@@ -146,3 +146,17 @@ export function devMcpHandlers() {
   if (!config) return;
   return handlers ??= createDevMcpHandlers(createMcpAuth(config));
 }
+
+/** Root discovery fallback for clients that do not follow the path-specific challenge.
+ * Only the explicitly enabled Preview on its configured resource origin may advertise it.
+ */
+export function isDevResourceOrigin(requestUrl: string, env: NodeJS.ProcessEnv): boolean {
+  const config = readDevOAuthConfig(env);
+  return Boolean(config && URL.canParse(requestUrl) &&
+    new URL(requestUrl).origin === new URL(config.resource).origin);
+}
+
+export function devRootMetadata(request: Request): Response | undefined {
+  if (!isDevResourceOrigin(request.url, process.env)) return;
+  return devMcpHandlers()?.metadata.GET(request);
+}
