@@ -12,7 +12,8 @@
 import ts from 'typescript';
 import {parseSaveCapabilities,type SaveCapabilities} from '../../runtime/src/save-capabilities.ts';
 import {
-  V2_DEVICE_1000,
+  getV2HardwareProfile,
+  listV2HardwareProfiles,
   type V2HardwareProfile,
   type V2Button,
 } from '../../hardware/src/v2.ts';
@@ -69,10 +70,6 @@ export class ManifestError extends Error {
   }
 }
 
-const REGISTERED_HARDWARE: Readonly<Record<string, V2HardwareProfile>> = Object.freeze({
-  [V2_DEVICE_1000.id]: V2_DEVICE_1000,
-});
-
 const ENTRYPOINT_PATH = /^src\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.(?:ts|js|mjs)$/;
 const ASSET_PATH = /^assets\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.[a-zA-Z0-9]+$/;
 const FORBIDDEN_IDENTIFIERS = new Set([
@@ -128,8 +125,8 @@ export function validateManifestV2(value: unknown): {
 
   // Device profile
   check(typeof value.deviceProfile === 'string', 'DEVICE', 'deviceProfile must be a string');
-  const hardware = REGISTERED_HARDWARE[value.deviceProfile];
-  check(hardware, 'DEVICE', `Unknown deviceProfile "${value.deviceProfile}". Registered profiles: ${Object.keys(REGISTERED_HARDWARE).join(', ')}`);
+  const hardware = getV2HardwareProfile(value.deviceProfile);
+  check(hardware, 'DEVICE', `Unknown deviceProfile "${value.deviceProfile}". Registered profiles: ${listV2HardwareProfiles().map(profile => profile.id).join(', ')}`);
 
   // Engine specification
   check(isRecord(value.engine), 'SCHEMA', 'engine must be an object');

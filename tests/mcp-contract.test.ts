@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { handleMcpHttpRequest } from '../packages/mcp/src/index.ts';
+import { getV2HardwareProfile, listV2HardwareProfiles } from '../packages/hardware/src/v2.ts';
 
 function request(method: string, params?: unknown) {
   return handleMcpHttpRequest({
@@ -13,9 +14,9 @@ function request(method: string, params?: unknown) {
 test('public tools advertise versioned, closed argument schemas', async () => {
   const {body} = await request('tools/list');
   const { tools } = JSON.parse(body).result;
-  assert.equal(tools.length, 5);
+  assert.equal(tools.length, 7);
   for (const tool of tools) {
-    assert.equal(tool._meta['slopboy.dev/contractVersion'], '1.0.0');
+    assert.equal(tool._meta['slopboy.dev/contractVersion'], '1.1.0');
     assert.equal(tool.inputSchema.additionalProperties, false);
   }
   assert.ok(!tools.some((tool: { name: string }) => tool.name === 'create_game_draft'));
@@ -23,6 +24,8 @@ test('public tools advertise versioned, closed argument schemas', async () => {
 
 test('tool argument errors identify fields without echoing caller data', async () => {
   for (const [name, args, field] of [
+    ['get_device_specs', {}, 'deviceProfile'],
+    ['get_device_specs', { deviceProfile: 'invalid-secret-value' }, 'deviceProfile'],
     ['get_game_template', {}, 'engineId'],
     ['get_engine_capabilities', { engineId: 'invalid-secret-value' }, 'engineId'],
     ['list_supported_engines', { deviceProfile: 'invalid-secret-value' }, 'deviceProfile'],
@@ -79,4 +82,30 @@ test('an unknown tool name produces a stable error without reflecting the name',
   assert.equal(JSON.parse(body).error.code, -32601);
   assert.equal(JSON.parse(body).error.data.code, 'TOOL_NOT_FOUND');
   assert.ok(!body.includes('invalid-secret-value'));
+});
+
+
+test('device discovery and tool enums share the active hardware registry', async () => {
+  const list = await request('tools/call', { name: 'list_supported_devices' });
+  assert.equal(list.status, 200);
+  const profiles = JSON.parse(JSON.parse(list.body).result.content[0].text);
+  assert.deepEqual(profiles, listV2HardwareProfiles());
+  assert.ok(profiles.length > 0);
+  assert.equal(getV2HardwareProfile('wide-slab'), undefined);
+  assert.equal(getV2HardwareProfile('__proto__'), undefined);
+  const {body} = await request('tools/list');
+  const tools = JSON.parse(body).result.tools;
+  const ids = listV2HardwareProfiles().map(profile => profile.id);
+  for (const tool of tools) {
+    if (tool.inputSchema.properties.deviceProfile) {
+      assert.deepEqual(tool.inputSchema.properties.deviceProfile.enum, ids);
+    }
+  }
+  for (const profile of listV2HardwareProfiles()) {
+    const response = await request('tools/call', {
+      name: 'get_device_specs', arguments: { deviceProfile: profile.id },
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(JSON.parse(JSON.parse(response.body).result.content[0].text), profile);
+  }
 });

@@ -20,7 +20,7 @@ import {
   getEngineRegistry,
   type CartridgeManifestV2,
 } from '@slopboy/cartridge';
-import { V2_DEVICE_1000 } from '@slopboy/hardware/v2';
+import { V2_DEVICE_1000, getV2HardwareProfile, listV2HardwareProfiles } from '@slopboy/hardware/v2';
 import {
   verifyAccessToken,
   type TokenVerificationOptions,
@@ -33,7 +33,7 @@ export const MCP_SERVER_INFO = Object.freeze({
   version: '0.1.0',
 });
 
-const MCP_TOOL_CONTRACT_VERSION = '1.0.0';
+const MCP_TOOL_CONTRACT_VERSION = '1.1.0';
 const SOURCE_LIMIT_BYTES = 64 * 1024;
 
 type ToolProperty =
@@ -69,7 +69,7 @@ const engineId = {
 const deviceProfile = {
   type: 'string',
   description: 'Target device profile',
-  enum: [V2_DEVICE_1000.id],
+  enum: listV2HardwareProfiles().map(profile => profile.id),
   default: V2_DEVICE_1000.id,
 } as const;
 const title = {
@@ -85,6 +85,25 @@ const sourceCode = {
 } as const;
 
 export const MCP_TOOLS = Object.freeze<McpToolDefinition[]>([
+  {
+    name: 'list_supported_devices',
+    description: 'Lists active Slopboy hardware profiles with exact IDs, revisions, logical display limits and physical inputs. Call before choosing a target; concepts are excluded. Hardware availability does not imply engine or preview readiness.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {},
+    },
+  },
+  {
+    name: 'get_device_specs',
+    description: 'Returns the canonical hardware profile for a selected active device. Use its display and controls when choosing an engine and authoring a cartridge.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { deviceProfile },
+      required: ['deviceProfile'],
+    },
+  },
   {
     name: 'list_supported_engines',
     description: 'Lists all approved and candidate Slopboy game engines, pinned versions, capabilities, and virtual hardware display specifications.',
@@ -484,6 +503,15 @@ async function executeTool(
   options: McpServerOptions
 ): Promise<unknown> {
   switch (name) {
+    case 'list_supported_devices':
+      return listV2HardwareProfiles();
+
+    case 'get_device_specs': {
+      const profile = getV2HardwareProfile(String(args.deviceProfile));
+      if (!profile) throw new Error('Unregistered device profile');
+      return profile;
+    }
+
     case 'list_supported_engines': {
       const deviceProfile = typeof args.deviceProfile === 'string' ? args.deviceProfile : undefined;
       return listSupportedEngines({ deviceProfile });
