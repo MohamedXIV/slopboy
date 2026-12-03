@@ -9,14 +9,16 @@
  * - Binds game draft ownership strictly to the authenticated subject (sub); NEVER trusts caller-supplied user IDs.
  */
 
-import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
   listSupportedEngines,
   getEngineCapabilities,
   recommendEngine,
   getGameTemplate,
   validateGameSource,
-  getEngineDescriptor,
+  inspectPrivateSource,
+  PRIVATE_SOURCE_TEMPLATE,
+  UUID_PATTERN,
   getEngineRegistry,
   type CartridgeManifestV2,
 } from '@slopboy/cartridge';
@@ -33,7 +35,7 @@ export const MCP_SERVER_INFO = Object.freeze({
   version: '0.1.0',
 });
 
-const MCP_TOOL_CONTRACT_VERSION = '1.1.0';
+const MCP_TOOL_CONTRACT_VERSION = '1.2.0';
 const SOURCE_LIMIT_BYTES = 64 * 1024;
 
 type ToolProperty =
@@ -82,6 +84,18 @@ const sourceCode = {
   type: 'string',
   description: 'Complete TypeScript or JavaScript entrypoint (at most 64 KiB in UTF-8)',
   maxLength: SOURCE_LIMIT_BYTES,
+} as const;
+
+const submissionId = {
+  type: 'string',
+  description: 'UUID idempotency key for this creation. Reuse the exact key and payload when retrying.',
+  pattern: UUID_PATTERN.source,
+  maxLength: 36,
+} as const;
+const sourceLanguage = {
+  type: 'string',
+  description: 'Language of the complete game entrypoint.',
+  enum: ['typescript', 'javascript'],
 } as const;
 
 export const MCP_TOOLS = Object.freeze<McpToolDefinition[]>([
@@ -169,13 +183,18 @@ export const MCP_TOOLS = Object.freeze<McpToolDefinition[]>([
   },
   {
     name: 'create_game_draft',
-    description: 'Creates a private game draft owned by the authenticated creator. Requires OAuth 2.1 token with mcp:write scope. Never accepts client-supplied user IDs.',
+    description: 'Saves a validated private source draft, not a playable game. Requires mcp:write and a verified account. Use the maintained device and KAPLAY template; reuse submissionId on retries. Never accepts user IDs.',
     requiresScope: 'mcp:write',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
-      properties: { engineId, title, sourceCode, deviceProfile },
-      required: ['engineId', 'title', 'sourceCode'],
+      properties: {
+        engineId: {...engineId, enum: [PRIVATE_SOURCE_TEMPLATE.id]},
+        title, sourceCode, deviceProfile,
+        deviceRevision: {type: 'string', description: 'Exact revision returned by get_device_specs', maxLength: 80},
+        submissionId, language: sourceLanguage,
+      },
+      required: ['engineId', 'title', 'sourceCode', 'deviceProfile', 'deviceRevision', 'submissionId', 'language'],
     },
   },
 ]);
@@ -225,19 +244,24 @@ function draftUnavailable() {
   });
 }
 
+export interface DraftSaveRequest {
+  readonly ownerId: string;
+  readonly title: string;
+  readonly engineId: string;
+  readonly engineVersion: string;
+  readonly deviceProfile: string;
+  readonly deviceRevision: string;
+  readonly submissionId: string;
+  readonly language: 'typescript' | 'javascript';
+  readonly sourceCode: string;
+}
+export type DraftSaveReceipt =
+  | {readonly ok: true; readonly gameId: string; readonly revisionId: string; readonly checksum: string}
+  | {readonly ok: false; readonly error: 'SOURCE_QUOTA' | 'SUBMISSION_CONFLICT' | 'FORBIDDEN' | 'PRIVATE_STORAGE_UNAVAILABLE' | 'INVALID_METADATA' | 'INVALID_SUBMISSION' | 'VALIDATION_FAILED' | 'NOT_FOUND'};
+
 export interface McpServerOptions {
   readonly authConfig?: TokenVerificationOptions;
-  readonly onSaveDraft?: (draft: {
-    readonly gameId: string;
-    readonly revisionId: string;
-    readonly ownerId: string;
-    readonly title: string;
-    readonly engineId: string;
-    readonly engineVersion: string;
-    readonly sourceCode: string;
-    readonly status: 'private_draft';
-    readonly createdAt: string;
-  }) => Promise<void>;
+  readonly onSaveDraft?: (draft: DraftSaveRequest) => Promise<DraftSaveReceipt>;
 }
 
 export interface JsonRpcRequest {
@@ -552,54 +576,48 @@ async function executeTool(
       const sourceCode = typeof args.sourceCode === 'string' ? args.sourceCode : '';
       if (!options.onSaveDraft) throw draftUnavailable();
 
-      const desc = getEngineDescriptor(engineId);
-      if (!desc) {
-        throw new Error(`Unsupported engine "${engineId}"`);
+      const profile = getV2HardwareProfile(String(args.deviceProfile));
+      if (!profile || profile.revision !== args.deviceRevision ||
+          profile.id !== PRIVATE_SOURCE_TEMPLATE.deviceProfile ||
+          profile.revision !== V2_DEVICE_1000.revision) {
+        return {ok: false, error: 'UNSUPPORTED_DEVICE_REVISION'};
       }
+      const language = args.language === 'javascript' ? 'javascript' : 'typescript';
+      const content = inspectPrivateSource({
+        engine: engineId, version: PRIVATE_SOURCE_TEMPLATE.version, language, source: sourceCode,
+      });
+      if (!content.ok) return {ok: false, error: 'VALIDATION_FAILED', diagnostics: content.diagnostics};
 
-      // Validate source code first
-      const validation = validateGameSource({ engineId, sourceCode });
-      if (!validation.valid) {
-        return {
-          ok: false,
-          error: 'VALIDATION_FAILED',
-          message: 'Game source failed security and syntax validation',
-          diagnostics: validation.diagnostics,
-        };
+      const receipt = await options.onSaveDraft({
+        ownerId: subject.userId,
+        title, engineId, engineVersion: PRIVATE_SOURCE_TEMPLATE.version,
+        deviceProfile: profile.id, deviceRevision: profile.revision,
+        submissionId: String(args.submissionId), language, sourceCode,
+      });
+      // Never synthesize IDs or claim a save without the storage receipt.
+      if (!receipt || receipt.ok !== true) {
+        const safeErrors = ['SOURCE_QUOTA', 'SUBMISSION_CONFLICT', 'FORBIDDEN', 'PRIVATE_STORAGE_UNAVAILABLE',
+          'INVALID_METADATA', 'INVALID_SUBMISSION', 'VALIDATION_FAILED', 'NOT_FOUND'];
+        return {ok: false, error: receipt?.ok === false && safeErrors.includes(receipt.error)
+          ? receipt.error : 'PRIVATE_STORAGE_UNAVAILABLE'};
       }
-
-      // Server assigns immutable UUIDs and binds ownership to authenticated subject
-      const gameId = randomUUID();
-      const revisionId = randomUUID();
-      const ownerId = subject.userId; // NEVER from args!
-
-      const draftRecord = {
-        gameId,
-        revisionId,
-        ownerId,
-        title,
-        engineId: desc.id,
-        engineVersion: desc.version,
-        sourceCode,
-        status: 'private_draft' as const,
-        createdAt: new Date().toISOString(),
-      };
-
-      // A successful response MUST reflect a completed, durable save.
-      await options.onSaveDraft(draftRecord);
-
+      if (!UUID_PATTERN.test(receipt.gameId) || !UUID_PATTERN.test(receipt.revisionId) ||
+          receipt.gameId === receipt.revisionId ||
+          receipt.checksum !== createHash('sha256').update(sourceCode, 'utf8').digest('hex')) {
+        return {ok: false, error: 'PRIVATE_STORAGE_UNAVAILABLE'};
+      }
       return {
         ok: true,
-        gameId,
-        revisionId,
-        ownerId,
+        gameId: receipt.gameId,
+        revisionId: receipt.revisionId,
+        checksum: receipt.checksum,
+        ownerId: subject.userId,
         title,
-        engine: {
-          id: desc.id,
-          version: desc.version,
-        },
-        status: 'private_draft',
-        message: 'Private draft persisted successfully.',
+        engine: {id: engineId, version: PRIVATE_SOURCE_TEMPLATE.version},
+        deviceProfile: profile.id,
+        deviceRevision: profile.revision,
+        status: 'stored_validated',
+        message: 'Private source draft saved. Build and safe preview are separate gates.',
       };
     }
 

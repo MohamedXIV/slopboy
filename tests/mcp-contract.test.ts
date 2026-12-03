@@ -16,7 +16,7 @@ test('public tools advertise versioned, closed argument schemas', async () => {
   const { tools } = JSON.parse(body).result;
   assert.equal(tools.length, 7);
   for (const tool of tools) {
-    assert.equal(tool._meta['slopboy.dev/contractVersion'], '1.1.0');
+    assert.equal(tool._meta['slopboy.dev/contractVersion'], '1.2.0');
     assert.equal(tool.inputSchema.additionalProperties, false);
   }
   assert.ok(!tools.some((tool: { name: string }) => tool.name === 'create_game_draft'));

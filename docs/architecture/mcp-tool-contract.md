@@ -1,7 +1,7 @@
-# MCP tool contract 1.1.0
+# MCP tool contract 1.2.0
 
 All compatible connector clients discover the same tool definitions through
-`tools/list` on `/api/mcp`. Each definition advertises version `1.1.0` in
+`tools/list` on `/api/mcp`. Each definition advertises version `1.2.0` in
 `_meta["slopboy.dev/contractVersion"]`. This version covers tool arguments and
 tool-call error codes. It is independent of the MCP protocol version.
 
@@ -55,8 +55,17 @@ numeric code. OAuth errors keep the `WWW-Authenticate` challenge.
 The web route does not provide a draft persistence callback, so discovery
 omits `create_game_draft` and direct calls cannot save. The package can expose
 the tool with both authentication and persistence attached. That contract
-requires `engineId`, `title` and `sourceCode`; it accepts an optional
-`deviceProfile` and derives ownership from verified identity. A public write
+requires `engineId`, `title`, `sourceCode`, `language`, `deviceProfile`,
+`deviceRevision` and a lowercase UUID `submissionId`. Retry with the identical
+submission ID and payload. The write tool is currently restricted to the
+maintained KAPLAY private-source template and active device revision; the public
+engine catalog is not an authorization to save other templates. The callback
+must return the actual storage receipt (IDs and SHA-256 checksum), never
+synthesized IDs. The response says `stored_validated`, not playable or published.
+Ownership derives from verified identity. A separate trusted account lookup
+must verify the OAuth subject before calling the shared persistence service.
+Device revision is checked at submission; durable revision pinning in stored
+manifests is a separate compatibility/migration gate. A public write
 integration still depends on [#28](https://github.com/MohamedXIV/slopboy/issues/28)
 and shared ownership-aware, idempotent draft storage. Live connector acceptance
 is tracked in [#30](https://github.com/MohamedXIV/slopboy/issues/30).
