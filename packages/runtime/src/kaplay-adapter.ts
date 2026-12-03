@@ -3,9 +3,11 @@
  *
  * Implements the EngineAdapter interface for KAPLAY 3001.0.19 cartridges:
  * - Version-pinned runtime reference: kaplay@3001.0.19.
- * - Secure opaque-origin iframe sandbox with strict CSP (connect-src 'none').
- * - Host-mediated input forwarding (UP, DOWN, LEFT, RIGHT, A, B, START, SELECT).
- * - Host-mediated save/load persistence connected to guest UUID envelopes.
+ * - Secure opaque-origin iframe sandbox with strict CSP (default-src 'none', connect-src 'none').
+ * - Boot & frame watchdog timers with fail-closed termination for hung/infinite-loop cartridges.
+ * - Save budget (8 KiB UTF-8, no null bytes) and rate-limiting against storage flood attacks.
+ * - Consecutive invalid-frame kill switch to stop malformed/spoofed frame floods.
+ * - Host-mediated input forwarding (allowlisted UP, DOWN, LEFT, RIGHT, A, B, START, SELECT).
  * - Output frame quantization: 160x144 logical resolution and 4 indexed colors.
  * - Separate visible source viewport to avoid double-compositing over the
  *   indexed-color host canvas while keeping compositor scheduling active.
@@ -20,6 +22,39 @@ export const KAPLAY_ENGINE_VERSION = '3001.0.19';
 export const KAPLAY_ADAPTER_PROTOCOL = 1;
 export const KAPLAY_SANDBOX_SCOPE = 'slopboy-v2-kaplay-spike';
 
+export const KAPLAY_MAX_SAVE_BYTES = 8192;
+export const KAPLAY_DEFAULT_BOOT_TIMEOUT_MS = 5000;
+export const KAPLAY_DEFAULT_FRAME_TIMEOUT_MS = 2500;
+export const KAPLAY_DEFAULT_MIN_SAVE_INTERVAL_MS = 250;
+export const KAPLAY_DEFAULT_MAX_INVALID_FRAMES = 5;
+
+const ALLOWED_INPUTS: ReadonlySet<InputName> = new Set<InputName>([
+  'UP',
+  'DOWN',
+  'LEFT',
+  'RIGHT',
+  'A',
+  'B',
+  'START',
+  'SELECT',
+]);
+
+const REQUIRED_CSP_DIRECTIVES = [
+  'Content-Security-Policy',
+  "default-src 'none'",
+  "connect-src 'none'",
+  "frame-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'",
+] as const;
+
+export function isVettedKaplaySandboxDocument(html: string): boolean {
+  if (!html || new TextEncoder().encode(html).byteLength > 8 * 1024 * 1024) {
+    return false;
+  }
+  return REQUIRED_CSP_DIRECTIVES.every(directive => html.includes(directive));
+}
+
 export interface KaplayDiagnostics {
   readonly opaque: boolean;
   readonly webgl: boolean;
@@ -27,6 +62,8 @@ export interface KaplayDiagnostics {
   readonly gameTicks: number;
   readonly framesDelivered: number;
   readonly averageCaptureMs: number;
+  readonly invalidFrames: number;
+  readonly terminated: boolean;
 }
 
 export interface KaplayAdapterOptions {
@@ -36,6 +73,14 @@ export interface KaplayAdapterOptions {
   readonly onDiagnostics?: (diagnostics: KaplayDiagnostics) => void;
   /** For non-DOM test environments */
   readonly messageChannelPort?: MessagePort;
+  /** Maximum time to wait for sandbox ready handshake before fail-closed termination. */
+  readonly bootTimeoutMs?: number;
+  /** Maximum time between valid frames while running before fail-closed termination. */
+  readonly frameTimeoutMs?: number;
+  /** Minimum interval between accepted save writes to prevent storage flood attacks. */
+  readonly minSaveIntervalMs?: number;
+  /** Maximum consecutive invalid frames before terminating a misbehaving cartridge. */
+  readonly maxInvalidFrames?: number;
 }
 
 export class KaplayEngineAdapter implements EngineAdapter {
@@ -48,9 +93,15 @@ export class KaplayEngineAdapter implements EngineAdapter {
   private _iframe: HTMLIFrameElement | null = null;
   private _options: KaplayAdapterOptions;
   private _running = false;
+  private _terminated = false;
   private _messageListener: ((event: MessageEvent) => void) | null = null;
+  private _bootWatchdog: ReturnType<typeof setTimeout> | null = null;
+  private _frameWatchdog: ReturnType<typeof setTimeout> | null = null;
   private _totalCaptureMs = 0;
   private _totalFrames = 0;
+  private _invalidFrames = 0;
+  private _consecutiveInvalidFrames = 0;
+  private _lastSaveAtMs = -Infinity;
   private _gameTicks = 0;
   private _lastCaptureMs = 0;
   private _isOpaque = false;
@@ -69,6 +120,8 @@ export class KaplayEngineAdapter implements EngineAdapter {
       gameTicks: this._gameTicks,
       framesDelivered: this._totalFrames,
       averageCaptureMs: this._totalFrames > 0 ? this._totalCaptureMs / this._totalFrames : 0,
+      invalidFrames: this._invalidFrames,
+      terminated: this._terminated,
     };
   }
 
@@ -76,10 +129,15 @@ export class KaplayEngineAdapter implements EngineAdapter {
     this._host = bridge;
     this._sessionKey = crypto.randomUUID();
     this._booted = false;
+    this._terminated = false;
+    this._consecutiveInvalidFrames = 0;
+    this._lastSaveAtMs = -Infinity;
 
     // If running in browser environment with DOM
     if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       await this.mountIframe();
+    } else if (this._options.bootTimeoutMs !== undefined) {
+      this.armBootWatchdog();
     }
   }
 
@@ -113,9 +171,7 @@ export class KaplayEngineAdapter implements EngineAdapter {
       }
       documentSource = await resp.text();
     }
-    if (!documentSource || new TextEncoder().encode(documentSource).byteLength > 8 * 1024 * 1024 ||
-        !documentSource.includes('Content-Security-Policy') ||
-        !documentSource.includes("connect-src 'none'")) {
+    if (!documentSource || !isVettedKaplaySandboxDocument(documentSource)) {
       throw new Error('Missing or unsafe KAPLAY sandbox document');
     }
     iframe.srcdoc = documentSource;
@@ -123,78 +179,161 @@ export class KaplayEngineAdapter implements EngineAdapter {
     this._iframe = iframe;
     // Install listener first: srcdoc can post "boot" immediately on attachment.
     this.setupMessageListener();
+    this.armBootWatchdog();
     container.appendChild(iframe);
+  }
+
+  private clearWatchdogs(): void {
+    if (this._bootWatchdog !== null) {
+      clearTimeout(this._bootWatchdog);
+      this._bootWatchdog = null;
+    }
+    if (this._frameWatchdog !== null) {
+      clearTimeout(this._frameWatchdog);
+      this._frameWatchdog = null;
+    }
+  }
+
+  private armBootWatchdog(): void {
+    if (this._bootWatchdog !== null) clearTimeout(this._bootWatchdog);
+    const timeoutMs = this._options.bootTimeoutMs ?? KAPLAY_DEFAULT_BOOT_TIMEOUT_MS;
+    if (timeoutMs <= 0) return;
+    this._bootWatchdog = setTimeout(() => {
+      this._bootWatchdog = null;
+      this.terminate('KAPLAY sandbox initialization timeout');
+    }, timeoutMs);
+  }
+
+  private armFrameWatchdog(): void {
+    if (this._frameWatchdog !== null) clearTimeout(this._frameWatchdog);
+    if (!this._running || this._terminated) return;
+    if (this._iframe === null && this._options.frameTimeoutMs === undefined) return;
+    const timeoutMs = this._options.frameTimeoutMs ?? KAPLAY_DEFAULT_FRAME_TIMEOUT_MS;
+    if (timeoutMs <= 0) return;
+    this._frameWatchdog = setTimeout(() => {
+      this._frameWatchdog = null;
+      this.terminate('KAPLAY sandbox frame timeout');
+    }, timeoutMs);
+  }
+
+  private terminate(reason: string): void {
+    if (this._terminated) return;
+    this._terminated = true;
+    this._running = false;
+    this.clearWatchdogs();
+    this.postToIframe('stop');
+
+    if (this._messageListener && typeof window !== 'undefined') {
+      window.removeEventListener('message', this._messageListener);
+      this._messageListener = null;
+    }
+    if (this._iframe && this._iframe.parentNode) {
+      this._iframe.parentNode.removeChild(this._iframe);
+      this._iframe = null;
+    }
+
+    this._host?.diagnostics.reportError(reason);
+    this._options.onDiagnostics?.(this.diagnostics);
   }
 
   private setupMessageListener(): void {
     this._messageListener = (event: MessageEvent) => {
+      if (this._terminated) return;
       if (!this._iframe || event.source !== this._iframe.contentWindow || event.origin !== 'null') return;
-      const msg = event.data;
-      if (!msg || msg.scope !== KAPLAY_SANDBOX_SCOPE) return;
-
-      if (msg.type === 'boot') {
-        this.handleBoot();
-        return;
-      }
-
-      if (msg.key !== this._sessionKey) return;
-
-      if (msg.type === 'ready') {
-        const { width, height } = this._host?.display ?? { width: 0, height: 0 };
-        if (msg.opaque !== true || msg.webgl !== true ||
-            !Array.isArray(msg.dimensions) || msg.dimensions[0] !== width || msg.dimensions[1] !== height) {
-          this._running = false;
-          this.postToIframe('stop');
-          this._host?.diagnostics.reportError('KAPLAY sandbox did not verify opaque origin, WebGL and display dimensions');
-          return;
-        }
-        this._isOpaque = true;
-        this._isWebgl = true;
-        return;
-      }
-
-      if (msg.type === 'frame' && this._running) {
-        this.handleFrameMessage(msg);
-        return;
-      }
-
-      if (msg.type === 'save') {
-        this.handleSaveMessage(msg.value);
-        return;
-      }
-
-      if (msg.type === 'error') {
-        this._host?.diagnostics.reportError(String(msg.reason || 'KAPLAY sandbox error'));
-      }
+      this.handleSandboxMessage(event.data);
     };
 
     window.addEventListener('message', this._messageListener);
   }
 
-  private handleBoot(): void {
-    if (!this._host || this._booted) return;
-    this._booted = true;
-    // Load initial save from host bridge and pass to start message
-    this._host.save.load().then(initialSave => {
-      this.postToIframe('start', {
-        save: initialSave,
-      });
-    }).catch(err => {
-      this._host?.diagnostics.reportError(err);
-      this.postToIframe('start', { save: null });
-    });
-  }
+  private handleSandboxMessage(msg: unknown): void {
+    if (this._terminated || !msg || typeof msg !== 'object') return;
+    const payload = msg as Record<string, unknown>;
+    if (payload.scope !== KAPLAY_SANDBOX_SCOPE) return;
 
-  private handleFrameMessage(msg: any): void {
-    if (!this._host) return;
-    const pixels = msg.pixels;
-    const { width, height, indexedColors } = this._host.display;
-
-    if (!validateFrame(pixels, width, height, indexedColors)) {
-      this._host.diagnostics.reportError('Invalid KAPLAY frame received');
+    if (payload.type === 'boot') {
+      this.handleBoot();
       return;
     }
 
+    if (payload.key !== this._sessionKey) return;
+
+    if (payload.type === 'ready') {
+      const { width, height } = this._host?.display ?? { width: 0, height: 0 };
+      const dims = payload.dimensions;
+      if (
+        payload.opaque !== true ||
+        payload.webgl !== true ||
+        !Array.isArray(dims) ||
+        dims[0] !== width ||
+        dims[1] !== height
+      ) {
+        this.terminate('KAPLAY sandbox did not verify opaque origin, WebGL and display dimensions');
+        return;
+      }
+      if (this._bootWatchdog !== null) {
+        clearTimeout(this._bootWatchdog);
+        this._bootWatchdog = null;
+      }
+      this._isOpaque = true;
+      this._isWebgl = true;
+      if (this._running) this.armFrameWatchdog();
+      return;
+    }
+
+    if (payload.type === 'frame' && this._running) {
+      this.handleFrameMessage(payload);
+      return;
+    }
+
+    if (payload.type === 'save') {
+      this.handleSaveMessage(payload.value);
+      return;
+    }
+
+    if (payload.type === 'error') {
+      this.terminate(String(payload.reason || 'KAPLAY sandbox error').slice(0, 160));
+    }
+  }
+
+  private handleBoot(): void {
+    if (!this._host || this._booted || this._terminated) return;
+    this._booted = true;
+    // Load initial save from host bridge and pass to start message
+    this._host.save
+      .load()
+      .then(initialSave => {
+        if (this._terminated) return;
+        this.postToIframe('start', {
+          save: initialSave,
+        });
+      })
+      .catch(err => {
+        if (this._terminated) return;
+        this._host?.diagnostics.reportError(err);
+        this.postToIframe('start', { save: null });
+      });
+  }
+
+  private handleFrameMessage(msg: Record<string, unknown>): void {
+    if (!this._host || this._terminated) return;
+    const pixels = msg.pixels;
+    const { width, height, indexedColors } = this._host.display;
+
+    if (!(pixels instanceof Uint8Array) || !validateFrame(pixels, width, height, indexedColors)) {
+      this._invalidFrames++;
+      this._consecutiveInvalidFrames++;
+      const maxInvalid = this._options.maxInvalidFrames ?? KAPLAY_DEFAULT_MAX_INVALID_FRAMES;
+      if (this._consecutiveInvalidFrames >= maxInvalid) {
+        this.terminate('Invalid KAPLAY frame flood exceeded safety limit');
+      } else {
+        this._host.diagnostics.reportError('Invalid KAPLAY frame received');
+        this._options.onDiagnostics?.(this.diagnostics);
+      }
+      return;
+    }
+
+    this._consecutiveInvalidFrames = 0;
     this._totalFrames++;
     if (Number.isFinite(msg.captureMs)) {
       this._lastCaptureMs = Number(msg.captureMs);
@@ -204,17 +343,32 @@ export class KaplayEngineAdapter implements EngineAdapter {
       this._gameTicks = Number(msg.gameTicks);
     }
 
+    if (this._running) this.armFrameWatchdog();
     this._host.display.submitFrame(pixels);
     this._options.onDiagnostics?.(this.diagnostics);
   }
 
   private handleSaveMessage(value: unknown): void {
-    if (!this._host) return;
-    if (value !== null && typeof value !== 'string') return;
-    if (typeof value === 'string' && new TextEncoder().encode(value).byteLength > 8192) {
-      this._host.diagnostics.reportError('KAPLAY save exceeded platform safety budget');
+    if (!this._host || this._terminated) return;
+    if (value !== null && typeof value !== 'string') {
+      this._host.diagnostics.reportError('Rejected non-string KAPLAY save payload');
       return;
     }
+    if (typeof value === 'string') {
+      if (value.includes('\0') || new TextEncoder().encode(value).byteLength > KAPLAY_MAX_SAVE_BYTES) {
+        this._host.diagnostics.reportError('KAPLAY save exceeded platform safety budget');
+        return;
+      }
+    }
+
+    const now = Date.now();
+    const minInterval = this._options.minSaveIntervalMs ?? KAPLAY_DEFAULT_MIN_SAVE_INTERVAL_MS;
+    if (now - this._lastSaveAtMs < minInterval) {
+      this._host.diagnostics.reportError('KAPLAY save rate limit exceeded');
+      return;
+    }
+    this._lastSaveAtMs = now;
+
     this._host.save.save(value).catch(err => {
       this._host?.diagnostics.reportError(err);
     });
@@ -235,33 +389,48 @@ export class KaplayEngineAdapter implements EngineAdapter {
   }
 
   start(): void {
+    if (this._terminated) return;
     this._running = true;
+    this.armFrameWatchdog();
     this.postToIframe('resume');
   }
 
   pause(): void {
     this._running = false;
+    if (this._frameWatchdog !== null) {
+      clearTimeout(this._frameWatchdog);
+      this._frameWatchdog = null;
+    }
     this.postToIframe('pause');
   }
 
   resume(): void {
+    if (this._terminated) return;
     this._running = true;
+    this.armFrameWatchdog();
     this.postToIframe('resume');
   }
 
   restart(): void {
+    if (this._terminated) return;
     this._running = true;
+    this._consecutiveInvalidFrames = 0;
+    this.armFrameWatchdog();
     this.postToIframe('restart');
   }
 
   setInput(down: readonly InputName[], _pressed?: readonly InputName[]): void {
+    if (this._terminated) return;
+    const safeDown = Array.from(down).filter(btn => ALLOWED_INPUTS.has(btn));
     this.postToIframe('input', {
-      down: Array.from(down),
+      down: safeDown,
     });
   }
 
   dispose(): void {
     this._running = false;
+    this._terminated = true;
+    this.clearWatchdogs();
     this.postToIframe('stop');
 
     if (this._messageListener && typeof window !== 'undefined') {
