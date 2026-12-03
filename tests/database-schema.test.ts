@@ -428,7 +428,7 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
     // disposable and rolled back before the normal migration rollback test.
     await executePsql(config,{sql:`
       BEGIN;
-      DO $
+      DO $mcp_grant_test$
       DECLARE actor uuid:=gen_random_uuid(); stranger uuid:=gen_random_uuid();
         request uuid:=gen_random_uuid(); grant_key uuid:=gen_random_uuid();
         game_key uuid:=gen_random_uuid(); revision_key uuid:=gen_random_uuid(); submission_key uuid:=gen_random_uuid();
@@ -467,14 +467,15 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
           gen_random_uuid(),gen_random_uuid(),submission_key,repeat('a',64),'{"title":"MCP fixture","genre":"Other"}','{}','typescript','export default function setup() {}');
         IF result IS DISTINCT FROM 'forbidden' THEN RAISE EXCEPTION 'Revoked replay accepted'; END IF;
         IF public.request_mcp_create_permission(denied_request,actor,issuer,client,resource,expiry)<>'pending'
-          OR public.decide_mcp_create_permission(denied_request,actor,false,NULL)<>'denied'
+          THEN RAISE EXCEPTION 'Denial request failed'; END IF;
+        IF public.decide_mcp_create_permission(denied_request,actor,false,NULL)<>'denied'
           THEN RAISE EXCEPTION 'Denial failed'; END IF;
         IF public.decide_mcp_create_permission(denied_request,actor,true,gen_random_uuid())<>'not_found'
           THEN RAISE EXCEPTION 'Denied request replay'; END IF;
         IF public.request_mcp_create_permission(expired_request,actor,issuer,client,resource,clock_timestamp()-interval '1 second')<>'forbidden'
           THEN RAISE EXCEPTION 'Expired token accepted'; END IF;
         IF (SELECT count(*) FROM public.games g WHERE g.owner_id=actor)<>1 THEN RAISE EXCEPTION 'Duplicate game'; END IF;
-      END $;
+      END $mcp_grant_test$;
       ROLLBACK;
     `});
 
