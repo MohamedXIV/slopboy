@@ -1,5 +1,5 @@
 import {neon} from '@neondatabase/serverless';
-import type {ExecuteDelegatedCreate} from './delegated-mcp-draft-writer';
+import type {ExecuteDelegatedCreate} from './delegated-mcp-draft-writer.ts';
 
 /** No use of the unrestricted dashboard executor. The database rechecks the active grant. */
 export const executeDelegatedCreate:ExecuteDelegatedCreate=async (context,command)=>{
