@@ -1,14 +1,22 @@
 import { createMcpAuth, type McpAuth } from '@neon/oauth/mcp';
 import { createMetadataHandlers, withMcpAuth } from '@neon/oauth/mcp/next';
 import { handleMcpHttpRequest } from '@slopboy/mcp';
+import { readBoundedBytes } from '../../server/bounded-json.ts';
 
 const scope = 'openid';
-const protocolVersion = '2025-06-18';
+// Gemini currently supports through 2025-11-25. Keep older Streamable HTTP
+// handshake revisions for other connectors; this is a stateless JSON-only preview.
+const supportedVersions = ['2025-11-25', '2025-06-18', '2025-03-26'] as const;
+const preferredVersion = supportedVersions[0];
+const isSupportedVersion = (version: unknown): version is typeof supportedVersions[number] =>
+  typeof version === 'string' && supportedVersions.some(item => item === version);
+const maxRequestBytes = 400_000;
+const readOnlyAnnotations = {readOnlyHint: true, destructiveHint: false, openWorldHint: false};
 const accountTool = {
   name: 'get_connected_account',
   description: 'Returns the authorized Slopboy test account ID. Read only.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-  annotations: { readOnlyHint: true },
+  annotations: readOnlyAnnotations,
 };
 
 function httpsUrl(value: string | undefined): URL | undefined {
@@ -43,12 +51,23 @@ export function createDevMcpHandlers(auth: McpAuth) {
     if (request.method === 'GET') {
       return new Response(null, { status: 405, headers: { Allow: 'POST' } });
     }
-    const body = await request.text();
+    const versionHeader = request.headers.get('mcp-protocol-version');
+    if (versionHeader !== null && !isSupportedVersion(versionHeader)) {
+      return Response.json({jsonrpc: '2.0', id: null,
+        error: {code: -32600, message: 'Unsupported MCP protocol version'}}, {status: 400});
+    }
+    let body: string;
+    try {
+      body = new TextDecoder('utf-8', {fatal: true}).decode(await readBoundedBytes(request, maxRequestBytes));
+    } catch {
+      return Response.json({jsonrpc: '2.0', id: null,
+        error: {code: -32600, message: 'Invalid or oversized request body'}}, {status: 400});
+    }
     let message: {
       jsonrpc?: unknown;
       id?: string | number | null;
       method?: string;
-      params?: { name?: string; arguments?: unknown };
+      params?: { name?: string; arguments?: unknown; protocolVersion?: unknown };
     } | null;
     try {
       message = JSON.parse(body);
@@ -56,7 +75,8 @@ export function createDevMcpHandlers(auth: McpAuth) {
       message = null;
     }
 
-    if (message?.jsonrpc === '2.0' && message.id === undefined && message.method === 'notifications/initialized') {
+    if (message?.jsonrpc === '2.0' && message.id === undefined &&
+        (message.method === 'notifications/initialized' || message.method === 'notifications/cancelled')) {
       return new Response(null, { status: 202 });
     }
 
@@ -87,8 +107,16 @@ export function createDevMcpHandlers(auth: McpAuth) {
     const response = await handleMcpHttpRequest({ method: 'POST', headers: {}, body }, {});
     if (response.status === 200 && (message?.method === 'initialize' || message?.method === 'tools/list')) {
       const data = JSON.parse(response.body);
-      if (data.result && message.method === 'initialize') data.result.protocolVersion = protocolVersion;
-      if (data.result && message.method === 'tools/list') data.result.tools.push(accountTool);
+      if (data.result && message.method === 'initialize') {
+        const requested = message.params?.protocolVersion;
+        data.result.protocolVersion = isSupportedVersion(requested) ? requested : preferredVersion;
+      }
+      if (data.result && message.method === 'tools/list') {
+        // Only the unauthenticated catalog dispatcher is used here; no write adapter.
+        data.result.tools = data.result.tools.map((tool: Record<string, unknown>) =>
+          ({...tool, annotations: readOnlyAnnotations}));
+        data.result.tools.push(accountTool);
+      }
       return Response.json(data);
     }
 
@@ -98,6 +126,12 @@ export function createDevMcpHandlers(auth: McpAuth) {
   return {
     metadata,
     async handleRequest(request: Request) {
+      // Remote connector backends normally omit Origin. Reject a supplied foreign
+      // origin rather than trusting a browser-controlled destination or enabling CORS.
+      const origin = request.headers.get('origin');
+      if (origin !== null && origin !== new URL(auth.resourceMetadataUrl).origin) {
+        return Response.json({error: 'invalid_origin'}, {status: 403, headers: {'Cache-Control': 'no-store'}});
+      }
       const response = await protectedRequest(request, undefined);
       response.headers.set('Cache-Control', 'no-store');
       return response;

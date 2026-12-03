@@ -122,10 +122,10 @@ test('Neon OAuth SDK protects a read-only MCP fixture using discovery and EdDSA'
   assert.match(missingScope.headers.get('www-authenticate') ?? '', /insufficient_scope/);
 
   const dev = createDevMcpHandlers(auth);
-  function rpc(request: Record<string, unknown>, accessToken?: string) {
+  function rpc(request: Record<string, unknown>, accessToken?: string, extraHeaders: Record<string, string> = {}) {
     return dev.handleRequest(new Request(resource, {
       method: 'POST',
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      headers: {...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}), ...extraHeaders},
       body: JSON.stringify({ jsonrpc: '2.0', ...request }),
     }));
   }
@@ -135,12 +135,24 @@ test('Neon OAuth SDK protects a read-only MCP fixture using discovery and EdDSA'
   const wrongAudience = await rpc({ id: 1, method: 'tools/list' }, token({ aud: `${resource}/other` }));
   assert.equal(wrongAudience.status, 401);
 
-  const setup = await rpc({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }, accessToken);
-  assert.equal((await setup.json()).result.protocolVersion, '2025-06-18');
-  assert.equal((await rpc({ method: 'notifications/initialized' }, accessToken)).status, 202);
+  for (const version of ['2025-11-25', '2025-06-18', '2025-03-26', 'unsupported']) {
+    const setup = await rpc({id: 1, method: 'initialize', params: {protocolVersion: version}}, accessToken);
+    assert.equal(setup.status, 200);
+    assert.equal((await setup.json()).result.protocolVersion, version === 'unsupported' ? '2025-11-25' : version);
+  }
+  assert.equal((await rpc({id: 1, method: 'tools/list'}, accessToken, {'MCP-Protocol-Version': 'unsupported'})).status, 400);
+  assert.equal((await rpc({id: 1, method: 'tools/list'}, accessToken, {'Origin': 'https://untrusted.example'})).status, 403);
+  assert.equal((await rpc({id: 1, method: 'tools/list'}, accessToken, {'Origin': new URL(resource).origin})).status, 200);
+  assert.equal((await rpc({id: 1, method: 'tools/list', padding: 'x'.repeat(400_001)}, accessToken)).status, 400);
+  assert.equal((await rpc({ method: 'notifications/initialized' }, accessToken, {'MCP-Protocol-Version': '2025-11-25'})).status, 202);
+  assert.equal((await rpc({ method: 'notifications/cancelled', params: {requestId: 1} }, accessToken)).status, 202);
 
-  const list = await rpc({ id: 2, method: 'tools/list' }, accessToken);
-  const names = (await list.json()).result.tools.map((tool: { name: string }) => tool.name);
+  const list = await rpc({ id: 2, method: 'tools/list' }, accessToken, {'MCP-Protocol-Version': '2025-11-25'});
+  const tools = (await list.json()).result.tools;
+  const names = tools.map((tool: {name: string}) => tool.name);
+  assert.ok(tools.every((tool: {annotations?: {readOnlyHint?: boolean}}) => tool.annotations?.readOnlyHint === true));
+  assert.ok(names.includes('list_supported_devices'));
+  assert.ok(names.includes('get_device_specs'));
   assert.ok(names.includes('get_connected_account'));
   assert.ok(names.includes('list_supported_engines'));
   assert.ok(!names.includes('create_game_draft'));

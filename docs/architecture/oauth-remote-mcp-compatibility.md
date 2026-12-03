@@ -1,6 +1,6 @@
 # OAuth and remote MCP compatibility
 
-[Issue #28](https://github.com/MohamedXIV/slopboy/issues/28) tracks provider compatibility. The Preview-only endpoint uses the official `@neon/oauth` SDK. Live ChatGPT and Claude OAuth acceptance remains open.
+[Issue #28](https://github.com/MohamedXIV/slopboy/issues/28) tracks provider compatibility. The Preview-only endpoint uses the official `@neon/oauth` SDK. Live Gemini, ChatGPT and Claude OAuth acceptance remains open.
 
 ## What the spike verified
 
@@ -30,7 +30,7 @@ Loopback results cover the SDK adapter, JWT checks and tool dispatch. Provider c
 
 ## Live read-only acceptance
 
-Use an authorized Neon Auth dev branch, a stable externally reachable Vercel Preview URL, hosted OAuth login and consent pages on a trusted domain, and access to private ChatGPT and Claude connector settings. Set the Preview URL plus `/api/mcp/dev` as the dev provider's MCP resource. Configure these values on the OAuth preview branch only.
+Use an authorized Neon Auth dev branch, a stable externally reachable Vercel Preview URL, hosted OAuth login and consent pages on a trusted domain, and access to private Gemini, ChatGPT and Claude connector settings. Set the Preview URL plus `/api/mcp/dev` as the dev provider's MCP resource. Configure these values on the OAuth preview branch only.
 
 | Preview setting | Value |
 | --- | --- |
@@ -38,7 +38,7 @@ Use an authorized Neon Auth dev branch, a stable externally reachable Vercel Pre
 | `MCP_DEV_OAUTH_ISSUER` | Exact Neon Auth development issuer, including its path |
 | `MCP_DEV_OAUTH_RESOURCE` | Exact HTTPS Preview URL ending in `/api/mcp/dev` |
 
-The route also requires Vercel's `VERCEL_ENV=preview`. The RFC 9728 metadata URL is `/.well-known/oauth-protected-resource/api/mcp/dev` on the same Preview. Configure the provider and redeploy the Preview before connecting either client. An unconfigured Preview returns `404`; a configured Preview challenges an anonymous discovery request with `401`. Avoid changing the URL between registration and testing.
+The route also requires Vercel's `VERCEL_ENV=preview`. The RFC 9728 metadata URL is `/.well-known/oauth-protected-resource/api/mcp/dev` on the same Preview. Configure the provider and redeploy the Preview before connecting any client. An unconfigured Preview returns `404`; a configured Preview challenges an anonymous discovery request with `401`. Avoid changing the URL between registration and testing.
 
 ### Hosted authorization pages
 
@@ -48,6 +48,7 @@ The Vercel variables and Neon trusted origin must be restricted to `feat/28-neon
 
 | Client | Registration and redirect to verify |
 | --- | --- |
+| Gemini | Use [Gemini Apps Developer Mode](https://developers.google.com/connected-apps/mcp/dev-mode/usage) or the custom connector UI where available. Verify its actual DCR/CIMD registration, exact redirect, resource and token exchange; do not infer compatibility from discovery alone. |
 | ChatGPT | Check CIMD or the builder's supported registration mode. Use the exact redirect displayed for the private connector. OpenAI documents `https://chatgpt.com/connector/oauth/{callback_id}` for servers without its RFC 9207 issuer-identification support. |
 | Claude | Verify automatic registration or use a managed client if needed. Anthropic documents `https://claude.ai/api/mcp/auth_callback` for a manually registered client. |
 
@@ -55,11 +56,21 @@ The Vercel variables and Neon trusted origin must be restricted to `feat/28-neon
 
 For each client, record the exact deployed commit and resource URL, discovered issuer and registration mode, the login and consent outcome, PKCE `S256`, and a successful protected read. Confirm its verified subject matches the intended dev dashboard account. Run the missing-token and wrong-audience cases against the same deployed protected handler using a controlled dev harness if the connector cannot send those requests. Record the OAuth refresh outcome, disconnect or grant withdrawal, and the remaining lifetime of any valid access JWT. Keep only redacted evidence and HTTP outcomes. Bearer tokens, refresh tokens, codes, client secrets and raw session IDs stay out of logs and issue comments.
 
-| Live check | ChatGPT | Claude |
-| --- | --- | --- |
-| Client registration, consent, callback and PKCE | Pending | Pending |
-| Authorized read tied to the dev dashboard subject | Pending | Pending |
-| Deployed endpoint rejects missing and wrong-audience tokens | Pending | Pending |
-| Refresh and disconnect or revocation behavior | Pending | Pending |
+| Live check | Gemini | ChatGPT | Claude |
+| --- | --- | --- | --- |
+| Client registration, consent, callback and PKCE | Pending | Pending | Pending |
+| Authorized read tied to the dev dashboard subject | Pending | Pending | Pending |
+| Deployed endpoint rejects missing and wrong-audience tokens | Pending | Pending | Pending |
+| Refresh and disconnect or revocation behavior | Pending | Pending | Pending |
+
+The preview negotiates the shared JSON-only tool subset over Streamable HTTP for
+2025-11-25, 2025-06-18 and 2025-03-26. Unknown initialization versions fall
+back to 2025-11-25; unsupported subsequent protocol headers return 400.
+Foreign Origin headers and oversized bodies are rejected. This is not a claim
+of complete protocol conformance or successful client registration. See
+[Google MCP standards](https://developers.google.com/connected-apps/mcp/server-optimization)
+and [MCP transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports).
+Google snapshots tool schemas for registered apps; freeze/version production
+endpoints before directory submission. The Preview catalog has no write tools.
 
 This spike requires no database migration. To disable the dev route, remove its Preview enable flag and redeploy. Reverting the PR removes the route and its tests. [Issue #30](https://github.com/MohamedXIV/slopboy/issues/30) tracks the full private-draft flow after OAuth acceptance and write integration.
