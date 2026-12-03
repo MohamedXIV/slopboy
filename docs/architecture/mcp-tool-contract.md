@@ -19,9 +19,11 @@ Call `list_supported_devices` and `get_device_specs` before choosing a target.
 These additive v1.1 tools and the device argument enum share the active V2 hardware
 registry with manifest validation. Profiles include IDs, revisions, display limits
 and inputs; conceptual device families are not selectable. Only Slopboy 1000 is
-active today. Engine discovery and starter sources still require a separate
-device-parameterization/compatibility slice before registering another active
-device; a profile listing does not promise an approved runtime or preview.
+active today. Engine discovery metadata and authoring instructions now resolve the selected
+profile. Starter source compatibility remains explicitly gated to the maintained
+Slopboy 1000 revision. A new active device requires its own verified starter,
+ingestion and runtime support; a profile listing does not promise an approved
+runtime or preview.
 
 Use the engine IDs in the advertised registry enum. A listed candidate can be
 inspected independently of its approval for publication. The optional device
