@@ -7,6 +7,9 @@ export default async function ManageGame({params}:{params:Promise<{gameId:string
     <nav className="flex flex-wrap items-center justify-between gap-3 border-b border-separator pb-4" aria-label="Game management navigation">
       <div className="flex flex-wrap items-center gap-2">
         <V2ActionLink href="/dashboard" variant="secondary" size="sm">Dashboard</V2ActionLink>
+        <V2ActionLink href={`/manage/${encodeURIComponent(gameId)}/preview`} variant="primary" size="sm">
+          Play preview
+        </V2ActionLink>
         <V2ActionLink href={`/manage/${encodeURIComponent(gameId)}/history`} variant="outline" size="sm">
           Source history
         </V2ActionLink>
