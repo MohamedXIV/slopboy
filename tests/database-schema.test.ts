@@ -49,8 +49,8 @@ function runProc(cmd: string, args: string[]): Promise<void> {
 
 test('migration files load cleanly with matching checksums', async () => {
   const { up, down } = await loadMigrationFiles(migrationsDir);
-  assert.equal(up.length, 16);
-  assert.equal(down.length, 16);
+  assert.equal(up.length, 17);
+  assert.equal(down.length, 17);
 
   assert.equal(up[0].version, 1);
   assert.equal(up[0].name, 'initial_schema');
@@ -62,7 +62,7 @@ test('migration files load cleanly with matching checksums', async () => {
 
   assert.equal(up[3].version, 4);
   assert.equal(up[3].name, 'source_drafts');
-  assert.deepEqual(down.map(file => file.version), [16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+  assert.deepEqual(down.map(file => file.version), [17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
 });
 
 test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', async (t) => {
@@ -109,8 +109,8 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
 
     // 3. Test fresh migration UP
     const upResult = await migrateUp(config, migrationsDir);
-    assert.equal(upResult.applied, 16);
-    assert.deepEqual(upResult.versions, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    assert.equal(upResult.applied, 17);
+    assert.deepEqual(upResult.versions, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
 
     // 4. Verify migration idempotency (re-running applies 0)
     const secondUp = await migrateUp(config, migrationsDir);
@@ -424,12 +424,67 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
     `});
     assert.equal(afterLibraryRemoval.stdout.trim(),'0','Removing library membership cascades device install mirrors only');
 
+    // Exercise the actual PostgreSQL authorization boundary. All rows are
+    // disposable and rolled back before the normal migration rollback test.
+    await executePsql(config,{sql:`
+      BEGIN;
+      DO $mcp_grant_test$
+      DECLARE actor uuid:=gen_random_uuid(); stranger uuid:=gen_random_uuid();
+        request uuid:=gen_random_uuid(); grant_key uuid:=gen_random_uuid();
+        game_key uuid:=gen_random_uuid(); revision_key uuid:=gen_random_uuid(); submission_key uuid:=gen_random_uuid();
+        issuer text:='https://issuer.example/auth'; client text:='client-fixture';
+        resource text:='https://dev.example/api/mcp/dev'; expiry timestamptz:=clock_timestamp()+interval '5 minutes';
+        result text; denied_request uuid:=gen_random_uuid(); expired_request uuid:=gen_random_uuid();
+      BEGIN
+        INSERT INTO public.users(id,display_name) VALUES(actor,'Grant tester'),(stranger,'Other tester');
+        SELECT outcome INTO result FROM public.save_delegated_mcp_draft(grant_key,actor,issuer,client,resource,expiry,
+          game_key,revision_key,submission_key,repeat('a',64),'{"title":"MCP fixture","genre":"Other"}','{}','typescript','export default function setup() {}');
+        IF result IS DISTINCT FROM 'forbidden' THEN RAISE EXCEPTION 'Ungrantable write'; END IF;
+        IF public.request_mcp_create_permission(request,actor,issuer,client,resource,expiry)<>'pending'
+          THEN RAISE EXCEPTION 'Request failed'; END IF;
+        IF public.decide_mcp_create_permission(request,stranger,true,grant_key)<>'not_found'
+          THEN RAISE EXCEPTION 'Cross-account consent'; END IF;
+        IF EXISTS(SELECT 1 FROM public.mcp_create_grants g WHERE g.account_id=actor)
+          THEN RAISE EXCEPTION 'Request self-approved'; END IF;
+        IF public.decide_mcp_create_permission(request,actor,true,grant_key)<>'approved'
+          THEN RAISE EXCEPTION 'Approval failed'; END IF;
+        IF public.decide_mcp_create_permission(request,actor,true,gen_random_uuid())<>'not_found'
+          THEN RAISE EXCEPTION 'Consent replay'; END IF;
+        SELECT outcome INTO result FROM public.save_delegated_mcp_draft(grant_key,actor,issuer,'wrong-client',resource,expiry,
+          game_key,revision_key,submission_key,repeat('a',64),'{"title":"MCP fixture","genre":"Other"}','{}','typescript','export default function setup() {}');
+        IF result IS DISTINCT FROM 'forbidden' THEN RAISE EXCEPTION 'Wrong client accepted'; END IF;
+        SELECT outcome INTO result FROM public.save_delegated_mcp_draft(grant_key,actor,issuer,client,resource,expiry,
+          game_key,revision_key,submission_key,repeat('a',64),'{"title":"MCP fixture","genre":"Other"}','{}','typescript','export default function setup() {}');
+        IF result IS DISTINCT FROM 'stored' THEN RAISE EXCEPTION 'Authorized write failed: %',result; END IF;
+        IF NOT EXISTS(SELECT 1 FROM public.games g WHERE g.id=game_key AND g.owner_id=actor AND g.visibility='private' AND g.status='draft')
+          THEN RAISE EXCEPTION 'Invalid game owner or visibility'; END IF;
+        SELECT outcome INTO result FROM public.save_delegated_mcp_draft(grant_key,actor,issuer,client,resource,expiry,
+          gen_random_uuid(),gen_random_uuid(),submission_key,repeat('a',64),'{"title":"MCP fixture","genre":"Other"}','{}','typescript','export default function setup() {}');
+        IF result IS DISTINCT FROM 'replayed' THEN RAISE EXCEPTION 'Idempotency failed'; END IF;
+        IF public.revoke_mcp_create_permission(grant_key,stranger)<>'not_found' THEN RAISE EXCEPTION 'Cross-account revoke'; END IF;
+        IF public.revoke_mcp_create_permission(grant_key,actor)<>'revoked' THEN RAISE EXCEPTION 'Revoke failed'; END IF;
+        SELECT outcome INTO result FROM public.save_delegated_mcp_draft(grant_key,actor,issuer,client,resource,expiry,
+          gen_random_uuid(),gen_random_uuid(),submission_key,repeat('a',64),'{"title":"MCP fixture","genre":"Other"}','{}','typescript','export default function setup() {}');
+        IF result IS DISTINCT FROM 'forbidden' THEN RAISE EXCEPTION 'Revoked replay accepted'; END IF;
+        IF public.request_mcp_create_permission(denied_request,actor,issuer,client,resource,expiry)<>'pending'
+          THEN RAISE EXCEPTION 'Denial request failed'; END IF;
+        IF public.decide_mcp_create_permission(denied_request,actor,false,NULL)<>'denied'
+          THEN RAISE EXCEPTION 'Denial failed'; END IF;
+        IF public.decide_mcp_create_permission(denied_request,actor,true,gen_random_uuid())<>'not_found'
+          THEN RAISE EXCEPTION 'Denied request replay'; END IF;
+        IF public.request_mcp_create_permission(expired_request,actor,issuer,client,resource,clock_timestamp()-interval '1 second')<>'forbidden'
+          THEN RAISE EXCEPTION 'Expired token accepted'; END IF;
+        IF (SELECT count(*) FROM public.games g WHERE g.owner_id=actor)<>1 THEN RAISE EXCEPTION 'Duplicate game'; END IF;
+      END $mcp_grant_test$;
+      ROLLBACK;
+    `});
+
     // 8. Test Rollback DOWN:
 
     // 8a. Roll back additive migration 3 first (fixtures only).
     const rollback3 = await migrateDown(config, migrationsDir, 2);
-    assert.equal(rollback3.rolledBack, 14);
-    assert.deepEqual(rollback3.versions, [16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
+    assert.equal(rollback3.rolledBack, 15);
+    assert.deepEqual(rollback3.versions, [17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
     const noInstallTable=await executePsql(config,{sql:"SELECT to_regclass('user_installations');"});
     assert.equal(noInstallTable.stdout.trim(),'');
     const noVersionColumn=await executePsql(config,{sql:`
@@ -461,8 +516,8 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
 
     // 8d. Re-run migrations UP on clean database to confirm clean repeatability
     const reMigrate = await migrateUp(config, migrationsDir);
-    assert.equal(reMigrate.applied, 16);
-    assert.deepEqual(reMigrate.versions, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    assert.equal(reMigrate.applied, 17);
+    assert.deepEqual(reMigrate.versions, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
 
 
     // 8e. Issue #27 Phase 2C: prove the guarded import against the ACTUAL
@@ -743,8 +798,8 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
 
     // Upgrade 003 -> 004 preserves imported games and revisions.
     const downgrade4=await migrateDown(config,migrationsDir,3);
-    assert.deepEqual(downgrade4.versions,[16,15,14,13,12,11,10,9,8,7,6,5,4]);
-    assert.equal((await migrateUp(config,migrationsDir)).applied,13);
+    assert.deepEqual(downgrade4.versions,[17,16,15,14,13,12,11,10,9,8,7,6,5,4]);
+    assert.equal((await migrateUp(config,migrationsDir)).applied,14);
     assert.equal((await executePsql(config,{sql:`SELECT count(*) FROM games WHERE id='${GAMES[0].gameId}';`})).stdout.trim(),'1');
     const sourceId='55555555-5555-4555-8555-555555555555';
     const writeSource=(actor:string,game:string)=>`PREPARE source_write(uuid,uuid,uuid,uuid,text,text) AS ${CREATE_SOURCE_DRAFT_SQL};`+
@@ -992,7 +1047,7 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
     await executePsql(config,{sql:`SET ROLE slopboy_test_web;SELECT public.release_cloud_save_backup('${alice}','${reviewed.gameId}','${first.backupId}');`});
     assert.equal((await list(alice)).usedBytes,15);
     await assert.rejects(()=>migrateDown(config,migrationsDir,10),/Pending legacy cloud reservations retained/);
-    assert.deepEqual((await migrateUp(config,migrationsDir)).versions,[12,13,14,15,16]);
+    assert.deepEqual((await migrateUp(config,migrationsDir)).versions,[12,13,14,15,16,17]);
     const legacyRetries=await Promise.all([reserve(alice,"'puzzle position'"),reserve(alice,"'puzzle position'"),reserve(alice,"'puzzle position'")]);
     assert.equal(legacyRetries.filter(x=>x.outcome==='reserved').length,1);
     assert.equal(legacyRetries.filter(x=>x.outcome==='in_progress').length,2);
@@ -1239,7 +1294,7 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
 
     assert.deepEqual((await migrateDown(config,migrationsDir,4)).versions,[9,8,7,6,5]);
     assert.match((await executePsql(config,{sql:`SELECT source_text FROM game_source_drafts WHERE id='${revisionUuid}'`})).stdout,/export default/);
-    assert.deepEqual((await migrateUp(config,migrationsDir)).versions,[5,6,7,8,9,10,11,12,13,14,15,16]);
+    assert.deepEqual((await migrateUp(config,migrationsDir)).versions,[5,6,7,8,9,10,11,12,13,14,15,16,17]);
 
   } finally {
     // Stop server and clean up temporary cluster
