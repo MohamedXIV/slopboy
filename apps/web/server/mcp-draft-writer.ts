@@ -29,7 +29,8 @@ export function createMcpDraftWriter(resolveCreator: ResolveVerifiedCreator, exe
       });
       if (!content.ok) return {ok: false, error: 'VALIDATION_FAILED'};
       const saved = await saveValidatedPrivateSource({
-        actor, gameId: null, metadata, submission: draft.submissionId, content,
+        actor, gameId: null, metadata, submission: draft.submissionId,
+        content: {...content, manifest: {...content.manifest, deviceRevision: profile.revision}},
       }, execute);
       if ((saved.status === 201 || saved.status === 200) &&
           'gameId' in saved.data && typeof saved.data.gameId === 'string' &&

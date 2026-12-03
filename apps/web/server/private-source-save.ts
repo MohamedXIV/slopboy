@@ -4,7 +4,11 @@ import type {inspectPrivateSource} from '../../../packages/cartridge/src/private
 import type {GameMetadata} from './game-management-contract.ts';
 import {PLATFORM_OWNER_ID} from './game-ownership.ts';
 
-type ValidatedSource = Extract<ReturnType<typeof inspectPrivateSource>, {ok: true}>;
+type InspectedSource = Extract<ReturnType<typeof inspectPrivateSource>, {ok: true}>;
+// Legacy dashboard manifests retain their exact serialization and fingerprint.
+// MCP drafts carry a verified canonical revision, not a caller-defined revision.
+type SavedManifest = InspectedSource['manifest'] & {readonly deviceRevision?: string};
+type ValidatedSource = InspectedSource & {manifest: SavedManifest};
 
 export interface PrivateSourceSave {
   // Trusted transport adapters derive this actor from verified authentication.
