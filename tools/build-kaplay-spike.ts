@@ -1,7 +1,7 @@
 /**
  * Self-host the exact pinned KAPLAY ESM runtime inside a fixed opaque iframe
  * document. No CDN, runtime JS imports, arbitrary source compilation or eval.
- * This builds a FIRST-PARTY feasibility cartridge, not a public upload path.
+ * Also emits the pinned runtime shell for authorized owner-only private previews (#32).
  */
 import {readFile, mkdir, writeFile} from "node:fs/promises";
 import {resolve, dirname} from "node:path";
@@ -72,5 +72,20 @@ async function buildGemMiner(): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, html, "utf8");
 }
-Promise.all([buildKaplaySpike(), buildGemMiner()]).then(([meta]) => console.log("KAPLAY pinned sandboxes", meta))
+async function buildKaplayRuntimeShell(): Promise<void> {
+  const [shell, engine] = await Promise.all([
+    readFile(resolve(root, "tools/kaplay-spike-document.html"), "utf8"),
+    readFile(resolve(root, "node_modules/kaplay/dist/kaplay.mjs"), "utf8"),
+  ]);
+  if (!shell.includes("__KAPLAY_ENGINE_SOURCE__") || !shell.includes("__SLOPBOY_CARTRIDGE_SOURCE__")) {
+    throw Error("KAPLAY runtime shell template is incomplete");
+  }
+  const html = shell.replace("__KAPLAY_ENGINE_SOURCE__", literal(engine));
+  if (Buffer.byteLength(html) > 8 * 1024 * 1024) throw Error("KAPLAY runtime shell exceeds size limit");
+  const path = resolve(root, "apps/web/public/v2/kaplay-runtime-shell.html");
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, html, "utf8");
+}
+Promise.all([buildKaplaySpike(), buildGemMiner(), buildKaplayRuntimeShell()])
+  .then(([meta]) => console.log("KAPLAY pinned sandboxes", meta))
   .catch(error => {console.error(error); process.exitCode = 1;});
