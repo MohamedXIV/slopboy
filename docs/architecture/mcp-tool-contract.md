@@ -1,17 +1,27 @@
-# MCP tool contract 1.0.0
+# MCP tool contract 1.1.0
 
-Both connector clients discover the same tool definitions through
-`tools/list` on `/api/mcp`. Each definition advertises version `1.0.0` in
+All compatible connector clients discover the same tool definitions through
+`tools/list` on `/api/mcp`. Each definition advertises version `1.1.0` in
 `_meta["slopboy.dev/contractVersion"]`. This version covers tool arguments and
 tool-call error codes. It is independent of the MCP protocol version.
 
 | Public tool | Required arguments | Optional arguments |
 | --- | --- | --- |
+| `list_supported_devices` | None | None |
+| `get_device_specs` | `deviceProfile` | None |
 | `list_supported_engines` | None | `deviceProfile` |
 | `get_engine_capabilities` | `engineId` | `deviceProfile` |
 | `recommend_engine` | `prompt` | None |
 | `get_game_template` | `engineId` | `title`, `deviceProfile` |
 | `validate_game_source` | `engineId`, `sourceCode` | `manifest` |
+
+Call `list_supported_devices` and `get_device_specs` before choosing a target.
+These additive v1.1 tools and the device argument enum share the active V2 hardware
+registry with manifest validation. Profiles include IDs, revisions, display limits
+and inputs; conceptual device families are not selectable. Only Slopboy 1000 is
+active today. Engine discovery and starter sources still require a separate
+device-parameterization/compatibility slice before registering another active
+device; a profile listing does not promise an approved runtime or preview.
 
 Use the engine IDs in the advertised registry enum. A listed candidate can be
 inspected independently of its approval for publication. The optional device

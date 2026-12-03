@@ -25,6 +25,21 @@ export const V2_DEVICE_1000: Readonly<V2HardwareProfile> = Object.freeze({
   display:{width:160,height:144,indexedColors:4},
   inputs:['UP','DOWN','LEFT','RIGHT','A','B','START','SELECT'] as const,
 });
+/**
+ * Canonical registry of active V2 hardware profiles. Concept families are not
+ * selectable targets. Register another profile only after its authoring,
+ * validation and runtime compatibility gates pass.
+ */
+const V2_HARDWARE_PROFILES: readonly Readonly<V2HardwareProfile>[] = Object.freeze([
+  V2_DEVICE_1000,
+]);
+export function listV2HardwareProfiles(): readonly Readonly<V2HardwareProfile>[] {
+  return V2_HARDWARE_PROFILES;
+}
+export function getV2HardwareProfile(id: string): Readonly<V2HardwareProfile> | undefined {
+  return V2_HARDWARE_PROFILES.find(profile => profile.id === id);
+}
+
 export const V2_DEVICE_FAMILIES: ReadonlyArray<{readonly id:DeviceFamily;readonly name:string;readonly status:'concept'|'active'}> = [
   {id:'vertical-slab',name:'Vertical slab',status:'active'},
   {id:'wide-slab',name:'Wide slab',status:'concept'},

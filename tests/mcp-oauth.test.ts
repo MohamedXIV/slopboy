@@ -252,9 +252,11 @@ test('handleMcpHttpRequest lists tools without authentication', async () => {
   assert.equal(res.status, 200);
   const json = JSON.parse(res.body);
   assert.ok(Array.isArray(json.result.tools));
-  assert.equal(json.result.tools.length, 5);
+  assert.equal(json.result.tools.length, 7);
 
   const toolNames = json.result.tools.map((t: any) => t.name);
+  assert.ok(toolNames.includes('list_supported_devices'));
+  assert.ok(toolNames.includes('get_device_specs'));
   assert.ok(toolNames.includes('list_supported_engines'));
   assert.ok(toolNames.includes('get_engine_capabilities'));
   assert.ok(toolNames.includes('recommend_engine'));
