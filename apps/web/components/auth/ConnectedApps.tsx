@@ -26,7 +26,18 @@ export default function ConnectedApps(){
       setData(next);setError('');
     }catch{setData(null);setError('Could not load permissions. Sign in again or refresh.');}
   },[]);
-  useEffect(()=>{void load();},[load]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    fetch(endpoint,{cache:'no-store',credentials:'same-origin',signal:controller.signal})
+      .then(async response=>{
+        if(!response.ok)throw Error();
+        const next=await response.json() as DelegationDashboard;
+        if(!Array.isArray(next.pending)||!Array.isArray(next.grants))throw Error();
+        if(!controller.signal.aborted){setData(next);setError('');}
+      })
+      .catch(()=>{if(!controller.signal.aborted){setData(null);setError('Could not load permissions. Sign in again or refresh.');}});
+    return ()=>controller.abort();
+  },[]);
   async function act(action:DelegationAction){
     if(busy)return;
     setBusy(true);setError('');setNotice('');
