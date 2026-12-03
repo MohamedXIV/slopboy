@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { generateKeyPairSync, sign, randomUUID, createHash } from 'node:crypto';
+import { PRIVATE_SOURCE_TEMPLATE } from '../packages/cartridge/src/private-source.ts';
+import { V2_DEVICE_1000 } from '../packages/hardware/src/v2.ts';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import test from 'node:test';
@@ -170,6 +172,48 @@ test('Neon OAuth SDK protects a read-only MCP fixture using discovery and EdDSA'
 
   const write = await rpc({ id: 5, method: 'tools/call', params: { name: 'create_game_draft' } }, accessToken);
   assert.ok(!(await write.json()).result);
+
+  // Same EdDSA/JWKS transport, optional delegated lane. Mock persistence only:
+  // no host database access and no fabricated write scope.
+  const delegatedSubject=randomUUID(), delegatedExpiry=Math.floor(Date.now()/1000)+240;
+  const delegatedToken=token({sub:delegatedSubject,exp:delegatedExpiry});
+  let approved=false,permissionRequests=0,saves=0;
+  const delegated=createDevMcpHandlers(auth,{
+    issuer,resource,
+    async requestPermission(ctx){
+      assert.deepEqual(ctx,{subjectId:delegatedSubject,clientId:'fixture-client',issuer,resource,expiresAtEpochSeconds:delegatedExpiry});
+      permissionRequests++;
+      return {ok:true,status:'pending'};
+    },
+    async resolveWriter(ctx){
+      if(!approved||ctx.subjectId!==delegatedSubject||ctx.clientId!=='fixture-client')return null;
+      return async draft=>{
+        assert.equal(draft.ownerId,delegatedSubject);
+        saves++;
+        return {ok:true,gameId:randomUUID(),revisionId:randomUUID(),checksum:createHash('sha256').update(draft.sourceCode).digest('hex')};
+      };
+    },
+  });
+  const callDelegated=async(name:string,args:unknown,access=delegatedToken)=>{
+    const response=await delegated.handleRequest(new Request(resource,{method:'POST',headers:{Authorization:'Bearer '+access},
+      body:JSON.stringify({jsonrpc:'2.0',id:6,method:'tools/call',params:{name,arguments:args}})}));
+    return {status:response.status,body:await response.json()};
+  };
+  const payload={title:'Fixture',engineId:PRIVATE_SOURCE_TEMPLATE.id,deviceProfile:V2_DEVICE_1000.id,
+    deviceRevision:V2_DEVICE_1000.revision,language:'typescript',submissionId:randomUUID(),sourceCode:'export default function setup() {}'};
+  assert.equal(JSON.parse((await callDelegated('create_game_draft',payload)).body.result.content[0].text).error,'CREATION_PERMISSION_REQUIRED');
+  assert.equal((await callDelegated('request_game_creation_permission',{ownerId:delegatedSubject})).body.error.code,-32602);
+  assert.equal(JSON.parse((await callDelegated('request_game_creation_permission',{})).body.result.content[0].text).status,'pending');
+  assert.equal(permissionRequests,1);
+  assert.equal(saves,0);
+  approved=true;
+  assert.equal((await callDelegated('create_game_draft',{...payload,ownerId:randomUUID()})).body.error.code,-32602);
+  assert.equal(JSON.parse((await callDelegated('create_game_draft',payload,token({sub:delegatedSubject,client_id:'other'}))).body.result.content[0].text).error,'CREATION_PERMISSION_REQUIRED');
+  assert.equal(JSON.parse((await callDelegated('create_game_draft',payload)).body.result.content[0].text).status,'stored_validated');
+  assert.equal(saves,1);
+  approved=false;
+  assert.equal(JSON.parse((await callDelegated('create_game_draft',payload)).body.result.content[0].text).error,'CREATION_PERMISSION_REQUIRED');
+  assert.equal(saves,1);
 
   const unavailable = createMcpAuth({ baseUrl: `${issuer}/unavailable`, resource });
   const unavailableCall = withMcpAuth(unavailable, () => {
