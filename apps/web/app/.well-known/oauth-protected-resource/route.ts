@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
 import { getProtectedResourceMetadata } from '@slopboy/mcp';
+import { devRootMetadata } from '@/lib/mcp/dev-oauth';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
+  const dev = devRootMetadata(request);
+  if (dev) return dev;
   const url = new URL(request.url);
   const origin = `${url.protocol}//${url.host}`;
 
