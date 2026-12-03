@@ -1,49 +1,138 @@
 /* V2 shared chrome uses HeroUI semantic tokens defined in slopboy-theme.css. */
-.sb-v2-shell{
-  background:var(--background);
-  color:var(--foreground);
-  font-family:var(--sb-font-ui,system-ui,-apple-system,"Segoe UI",sans-serif);
-  min-height:100vh;display:flex;flex-direction:column;
+.sb-v2-shell {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--sb-font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
 }
-.sb-v2-shell *{box-sizing:border-box}
-.sb-v2-main{flex:1;min-width:0}
-.sb-v2-header{position:relative;z-index:20;background:var(--sb-top);border-bottom:1px solid var(--sb-header-line,var(--sb-line));box-shadow:none}
-.sb-v2-header-inner{max-width:1600px;margin:auto;min-height:74px;padding:12px clamp(16px,3.5vw,50px);display:flex;align-items:center;gap:19px}
-.sb-v2-brand{display:inline-flex;align-items:center;white-space:nowrap;gap:7px;font-size:22px;line-height:1.1;font-weight:950;letter-spacing:-1px;text-decoration:none;color:var(--sb-text)}
-.sb-v2-brand span{font:900 10px ui-monospace,monospace;letter-spacing:.2px;color:var(--sb-accent);border:1px solid var(--sb-line);border-radius:5px;padding:4px 5px}
-.sb-v2-header-descriptor{border-left:1px solid var(--sb-line);padding-left:16px;color:var(--sb-subtle);font:800 9px ui-monospace,monospace;letter-spacing:1.4px}
-.sb-v2-nav{display:flex;align-items:center;gap:7px;margin-left:auto}
+.sb-v2-shell * { box-sizing: border-box; }
+.sb-v2-main { flex: 1; min-width: 0; }
+.sb-v2-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: color-mix(in srgb, var(--sb-top) 86%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--sb-header-line, var(--sb-line));
+  box-shadow: none;
+}
+.sb-v2-header-inner {
+  max-width: 1440px;
+  margin: auto;
+  min-height: 70px;
+  padding: 12px clamp(16px, 3.5vw, 50px);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.sb-v2-brand {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: 7px;
+  font-size: 21px;
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  text-decoration: none;
+  color: var(--sb-text);
+}
+.sb-v2-brand span {
+  font: 800 10px ui-monospace, monospace;
+  letter-spacing: 0.02em;
+  color: var(--sb-accent);
+  border: 1px solid var(--sb-line);
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+.sb-v2-header-descriptor {
+  border-left: 1px solid var(--sb-line);
+  padding-left: 16px;
+  color: var(--sb-subtle);
+  font: 700 9px ui-monospace, monospace;
+  letter-spacing: 0.14em;
+}
+.sb-v2-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
 /* Nav actions are actual HeroUI Buttons rendered as Next.js links; CSS only sizes the row. */
-.sb-v2-nav .button{white-space:nowrap}
+.sb-v2-nav .button { white-space: nowrap; }
 /* HeroUI owns button visuals, hover/focus and radius. Only typography is shared. */
-.sb-v2-shell button.sb-control{font-weight:700}
-.sb-v2-theme-toggle{white-space:nowrap;display:inline-flex;align-items:center;gap:8px}
-.sb-v2-theme-toggle span:first-child{font-size:15px}
-.sb-v2-footer{border-top:1px solid var(--sb-line);background:var(--sb-top);color:var(--sb-subtle)}
-.sb-v2-footer-inner{max-width:1600px;margin:auto;padding:23px clamp(16px,3.5vw,50px);display:flex;align-items:center;gap:18px;font-size:11px}
-.sb-v2-footer-brand{white-space:nowrap;color:var(--sb-text);font-size:12px;font-weight:950;letter-spacing:-.5px}
-.sb-v2-footer-brand span{font:800 9px ui-monospace,monospace;color:var(--sb-accent)}
-.sb-v2-footer nav{margin-left:auto;display:flex;align-items:center;flex-wrap:wrap;gap:16px}
-.sb-v2-footer nav a{font-weight:700;color:var(--sb-subtle)}
-.sb-v2-footer nav a:hover{color:var(--sb-accent)}
+.sb-v2-shell button.sb-control { font-weight: 600; }
+.sb-v2-theme-toggle {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: 4px;
+}
+.sb-v2-theme-toggle span:first-child {
+  display: inline-flex;
+  align-items: center;
+}
+.sb-v2-footer {
+  border-top: 1px solid var(--sb-line);
+  background: var(--sb-top);
+  color: var(--sb-subtle);
+}
+.sb-v2-footer-inner {
+  max-width: 1440px;
+  margin: auto;
+  padding: 24px clamp(16px, 3.5vw, 50px);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 12px;
+}
+.sb-v2-footer-brand {
+  white-space: nowrap;
+  color: var(--sb-text);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  text-decoration: none;
+}
+.sb-v2-footer-brand span {
+  font: 700 9.5px ui-monospace, monospace;
+  color: var(--sb-accent);
+}
+.sb-v2-footer nav {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+.sb-v2-footer nav a {
+  font-weight: 600;
+  color: var(--sb-subtle);
+}
+.sb-v2-footer nav a:hover { color: var(--sb-accent); }
 /* Semantic keyboard focus for navigational links outside HeroUI controls. */
 .sb-v2-shell a:focus-visible,
-.sb-v2-dialog a:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.sb-v2-dialog a:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 /* Portaled Drawer.Dialog receives its own data-theme and the same tokens. */
-.sb-v2-dialog{
-  background:var(--overlay);
-  color:var(--overlay-foreground);
-  border:1px solid var(--border);
+.sb-v2-dialog {
+  background: var(--overlay);
+  color: var(--overlay-foreground);
+  border: 1px solid var(--border);
 }
-@media(max-width:760px){
- .sb-v2-header-inner{min-height:62px;padding:10px 14px;gap:8px}
- .sb-v2-brand{font-size:18px}
- .sb-v2-header-descriptor{display:none}
- .sb-v2-nav{gap:2px}
- .sb-v2-nav .button{padding-inline:9px;font-size:11px}
- .sb-v2-theme-toggle{padding:7px 9px;gap:4px}
- .sb-v2-theme-toggle span:last-child{display:none}
- .sb-v2-footer-inner{flex-wrap:wrap;gap:10px}
- .sb-v2-footer nav{margin-left:0;width:100%}
+@media (max-width: 860px) {
+  .sb-v2-header-descriptor { display: none; }
 }
-
+@media (max-width: 760px) {
+  .sb-v2-header-inner { min-height: 60px; padding: 10px 14px; gap: 8px; }
+  .sb-v2-brand { font-size: 18px; }
+  .sb-v2-nav { gap: 4px; }
+  .sb-v2-nav .button { padding-inline: 10px; font-size: 12px; }
+  .sb-v2-theme-toggle { padding: 7px 10px; gap: 0; margin-left: 2px; }
+  .sb-v2-theme-toggle span:last-child { display: none; }
+  .sb-v2-footer-inner { flex-wrap: wrap; gap: 12px; }
+  .sb-v2-footer nav { margin-left: 0; width: 100%; }
+}

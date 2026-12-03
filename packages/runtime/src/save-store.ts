@@ -153,7 +153,44 @@ async function transaction<T>(mode:IDBTransactionMode,operation:(store:IDBObject
     });
   }finally{db.close();}
 }
-export const browserSaveDriver:SaveDriver={
+/** All read-modify-write decisions execute synchronously inside one transaction.
+ * Never emulate this with separate get/put calls in the browser. */
+export interface AtomicSaveDriver extends SaveDriver {
+  update<T>(key:string,change:(raw:unknown)=>{value:string;result:T}):Promise<T>;
+}
+/** Account-isolated local lane. No implicit import or deletion of guest progress.
+ * The caller must establish a trusted account before mounting a game. */
+export function accountSaveDriver(driver:AtomicSaveDriver,accountId:string):AtomicSaveDriver{
+  if(!UUID_PATTERN.test(accountId))throw Error('INVALID_SAVE_ACCOUNT');
+  const key=(value:string)=>'slopboy-account-save-v1:'+accountId.toLowerCase()+':'+value;
+  return {
+    get:k=>driver.get(key(k)),put:(k,v)=>driver.put(key(k),v),delete:k=>driver.delete(key(k)),
+    update:(k,change)=>driver.update(key(k),change),
+    ...(driver.copyIfAbsent?{copyIfAbsent:(from:string,to:string,transform:(raw:unknown)=>string|undefined)=>driver.copyIfAbsent!(key(from),key(to),transform)}:{}),
+  };
+}
+export const browserSaveDriver:AtomicSaveDriver={
+  update:async <T>(key:string,change:(raw:unknown)=>{value:string;result:T})=>{
+    const db=await connect();
+    try{
+      return await new Promise<T>((resolve,reject)=>{
+        const tx=db.transaction(SAVE_STORE_NAME,'readwrite');
+        const store=tx.objectStore(SAVE_STORE_NAME);
+        const request=store.get(key);
+        let result:T;
+        request.onsuccess=()=>{
+          try{
+            const next=change(request.result);
+            result=next.result;
+            store.put(next.value,key);
+          }catch(error){tx.abort();reject(error);}
+        };
+        tx.oncomplete=()=>resolve(result);
+        tx.onerror=()=>reject(tx.error??Error('Local save update failed'));
+        tx.onabort=()=>reject(tx.error??Error('Local save update aborted'));
+      });
+    }finally{db.close();}
+  },
   get:key=>transaction('readonly',store=>store.get(key)),
   put:async(key,value)=>{await transaction('readwrite',store=>store.put(value,key));},
   delete:async key=>{await transaction('readwrite',store=>store.delete(key));},

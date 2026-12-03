@@ -1,4 +1,6 @@
 import test from 'node:test';
+import {createHash, randomUUID} from 'node:crypto';
+import {V2_DEVICE_1000} from '../packages/hardware/src/v2.ts';
 import assert from 'node:assert/strict';
 import {
   getProtectedResourceMetadata,
@@ -8,6 +10,7 @@ import {
   MCP_PROTOCOL_VERSION,
   MCP_SERVER_INFO,
   type TokenVerificationOptions,
+  type McpServerOptions,
 } from '../packages/mcp/src/index.ts';
 
 const TEST_SECRET = 'super-secret-test-key-32-chars-long!';
@@ -251,9 +254,11 @@ test('handleMcpHttpRequest lists tools without authentication', async () => {
   assert.equal(res.status, 200);
   const json = JSON.parse(res.body);
   assert.ok(Array.isArray(json.result.tools));
-  assert.equal(json.result.tools.length, 5);
+  assert.equal(json.result.tools.length, 7);
 
   const toolNames = json.result.tools.map((t: any) => t.name);
+  assert.ok(toolNames.includes('list_supported_devices'));
+  assert.ok(toolNames.includes('get_device_specs'));
   assert.ok(toolNames.includes('list_supported_engines'));
   assert.ok(toolNames.includes('get_engine_capabilities'));
   assert.ok(toolNames.includes('recommend_engine'));
@@ -383,8 +388,17 @@ import kaplay from 'kaplay';
 export default function setupGame(kInit, canvas) {}
 `;
 
-  let savedDraft: any = null;
-  const res = await handleMcpHttpRequest(
+  const savedDrafts: Array<Parameters<NonNullable<McpServerOptions['onSaveDraft']>>[0]> = [];
+  const submissionId = randomUUID();
+  const durableReceipt = {ok: true as const, gameId: randomUUID(), revisionId: randomUUID(), checksum: createHash('sha256').update(validCode).digest('hex')};
+  const options: McpServerOptions = {
+    authConfig: DEFAULT_AUTH_CONFIG,
+    onSaveDraft: async draft => {
+      savedDrafts.push(draft);
+      return durableReceipt;
+    },
+  };
+  const callDraft = (extra: Record<string, unknown> = {}) => handleMcpHttpRequest(
     {
       method: 'POST',
       headers: { Authorization: `Bearer ${validToken}` },
@@ -394,42 +408,49 @@ export default function setupGame(kInit, canvas) {}
         method: 'tools/call',
         params: {
           name: 'create_game_draft',
-          arguments: {
-            engineId: 'kaplay',
-            title: 'Laser Asteroid',
-            sourceCode: validCode,
-            // Attacker attempts to spoof ownerId/userId:
-            userId: 'usr_impersonated_victim',
-            ownerId: 'usr_impersonated_victim',
-          },
+          arguments: { engineId: 'kaplay', title: 'Laser Asteroid', sourceCode: validCode, submissionId, language: 'typescript', deviceProfile: V2_DEVICE_1000.id, deviceRevision: V2_DEVICE_1000.revision, ...extra },
         },
       }),
     },
-    {
-      authConfig: DEFAULT_AUTH_CONFIG,
-      onSaveDraft: async draft => {
-        savedDraft = draft;
-      },
-    }
+    options
   );
 
+  for (const field of ['ownerId', 'userId']) {
+    const spoofed = await callDraft({ [field]: 'usr_impersonated_victim' });
+    assert.equal(spoofed.status, 200);
+    assert.deepEqual(JSON.parse(spoofed.body).error.data, {
+      code: 'INVALID_TOOL_ARGUMENTS',
+      field: 'arguments',
+    });
+    assert.ok(!spoofed.body.includes('usr_impersonated_victim'));
+    assert.equal(savedDrafts.length, 0);
+  }
+
+  const res = await callDraft();
   assert.equal(res.status, 200);
   const json = JSON.parse(res.body);
   const payload = JSON.parse(json.result.content[0].text);
 
   assert.equal(payload.ok, true);
   assert.equal(payload.title, 'Laser Asteroid');
-  assert.equal(payload.status, 'private_draft');
-  assert.ok(payload.gameId);
-  assert.ok(payload.revisionId);
+  assert.equal(payload.status, 'stored_validated');
+  assert.equal(payload.gameId, durableReceipt.gameId);
+  assert.equal(payload.revisionId, durableReceipt.revisionId);
+  assert.equal(payload.checksum, durableReceipt.checksum);
 
   // CRITICAL DEFENSE: ownerId MUST be derived from token sub, NOT user-supplied spoofed parameter!
   assert.equal(payload.ownerId, 'usr_legitimate_creator_uuid_123');
-  assert.notEqual(payload.ownerId, 'usr_impersonated_victim');
-
-  assert.ok(savedDraft);
-  assert.equal(savedDraft.ownerId, 'usr_legitimate_creator_uuid_123');
-  assert.equal(savedDraft.title, 'Laser Asteroid');
+  assert.equal(savedDrafts.length, 1);
+  assert.equal(savedDrafts[0].ownerId, 'usr_legitimate_creator_uuid_123');
+  assert.equal(savedDrafts[0].title, 'Laser Asteroid');
+  assert.equal(savedDrafts[0].submissionId, submissionId);
+  assert.equal(savedDrafts[0].deviceRevision, V2_DEVICE_1000.revision);
+  const replay = await callDraft();
+  assert.deepEqual(JSON.parse(JSON.parse(replay.body).result.content[0].text), payload);
+  assert.equal(savedDrafts[1].submissionId, submissionId);
+  const wrongRevision = await callDraft({deviceRevision: 'wrong'});
+  assert.equal(JSON.parse(JSON.parse(wrongRevision.body).result.content[0].text).error, 'UNSUPPORTED_DEVICE_REVISION');
+  assert.equal(savedDrafts.length, 2);
 });
 
 test('draft creation is unavailable without a durable persistence handler even with valid token', async () => {
@@ -452,7 +473,7 @@ test('draft creation is only advertised when auth and persistent storage are bot
   const result = await handleMcpHttpRequest({
     method: 'POST', headers: {},
     body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list' }),
-  }, { authConfig: DEFAULT_AUTH_CONFIG, onSaveDraft: async () => {} });
+  }, { authConfig: DEFAULT_AUTH_CONFIG, onSaveDraft: async () => ({ok: false as const, error: 'PRIVATE_STORAGE_UNAVAILABLE' as const}) });
   assert.ok(JSON.parse(result.body).result.tools.some((t: {name:string}) => t.name === 'create_game_draft'));
 });
 

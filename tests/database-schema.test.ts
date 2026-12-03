@@ -1,11 +1,16 @@
+import {claimFixture,enqueueFixture,finishFixture,fixtureStatus,runNextFixtureBuild} from '../tools/fixture-build-queue.ts';
+import {produceFixtureArtifact,runTrustedFixtureChild} from '../tools/fixture-build-worker.ts';
+import {createHash, randomUUID} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve,dirname } from 'node:path';
 import {LIST_PUBLIC_GAMES_SQL,READ_VISIBLE_GAME_SQL} from '../apps/web/server/catalog-queries.ts';
-import {LIST_OWNED_GAMES_SQL,READ_OWNED_REVISIONS_SQL} from '../apps/web/server/owner-revision-queries.ts';
+import {LIST_OWNED_GAMES_WITH_DRAFT_SQL,LIST_OWNED_GAMES_SQL,READ_OWNED_REVISIONS_SQL} from '../apps/web/server/owner-revision-queries.ts';
 import {CREATE_GAME_SQL,UPDATE_GAME_SQL} from '../apps/web/server/game-management-queries.ts';
 import {READ_PLAYABLE_GAME_SQL} from '../apps/web/server/playable-catalog-query.ts';
 import {READ_SOURCE_DRAFT_SQL,CREATE_SOURCE_DRAFT_SQL} from '../apps/web/server/source-draft-queries.ts';
+import {LIST_SOURCE_HISTORY_SQL, READ_SOURCE_REVISION_SQL} from '../apps/web/server/source-history-queries.ts';
+import {READ_OWNED_BUILD_SOURCE_SQL} from '../apps/web/server/build-inputs.ts';
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm, readdir, writeFile, access, copyFile, mkdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -44,8 +49,8 @@ function runProc(cmd: string, args: string[]): Promise<void> {
 
 test('migration files load cleanly with matching checksums', async () => {
   const { up, down } = await loadMigrationFiles(migrationsDir);
-  assert.equal(up.length, 4);
-  assert.equal(down.length, 4);
+  assert.equal(up.length, 16);
+  assert.equal(down.length, 16);
 
   assert.equal(up[0].version, 1);
   assert.equal(up[0].name, 'initial_schema');
@@ -57,10 +62,7 @@ test('migration files load cleanly with matching checksums', async () => {
 
   assert.equal(up[3].version, 4);
   assert.equal(up[3].name, 'source_drafts');
-  assert.equal(down[0].version, 4);
-  assert.equal(down[1].version, 3);
-  assert.equal(down[2].version, 2);
-  assert.equal(down[3].version, 1);
+  assert.deepEqual(down.map(file => file.version), [16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
 });
 
 test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', async (t) => {
@@ -107,8 +109,8 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
 
     // 3. Test fresh migration UP
     const upResult = await migrateUp(config, migrationsDir);
-    assert.equal(upResult.applied, 4);
-    assert.deepEqual(upResult.versions, [1, 2, 3, 4]);
+    assert.equal(upResult.applied, 16);
+    assert.deepEqual(upResult.versions, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
 
     // 4. Verify migration idempotency (re-running applies 0)
     const secondUp = await migrateUp(config, migrationsDir);
@@ -426,8 +428,8 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
 
     // 8a. Roll back additive migration 3 first (fixtures only).
     const rollback3 = await migrateDown(config, migrationsDir, 2);
-    assert.equal(rollback3.rolledBack, 2);
-    assert.deepEqual(rollback3.versions, [4, 3]);
+    assert.equal(rollback3.rolledBack, 14);
+    assert.deepEqual(rollback3.versions, [16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
     const noInstallTable=await executePsql(config,{sql:"SELECT to_regclass('user_installations');"});
     assert.equal(noInstallTable.stdout.trim(),'');
     const noVersionColumn=await executePsql(config,{sql:`
@@ -459,8 +461,8 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
 
     // 8d. Re-run migrations UP on clean database to confirm clean repeatability
     const reMigrate = await migrateUp(config, migrationsDir);
-    assert.equal(reMigrate.applied, 4);
-    assert.deepEqual(reMigrate.versions, [1, 2, 3, 4]);
+    assert.equal(reMigrate.applied, 16);
+    assert.deepEqual(reMigrate.versions, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
 
 
     // 8e. Issue #27 Phase 2C: prove the guarded import against the ACTUAL
@@ -741,8 +743,8 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
 
     // Upgrade 003 -> 004 preserves imported games and revisions.
     const downgrade4=await migrateDown(config,migrationsDir,3);
-    assert.deepEqual(downgrade4.versions,[4]);
-    assert.equal((await migrateUp(config,migrationsDir)).applied,1);
+    assert.deepEqual(downgrade4.versions,[16,15,14,13,12,11,10,9,8,7,6,5,4]);
+    assert.equal((await migrateUp(config,migrationsDir)).applied,13);
     assert.equal((await executePsql(config,{sql:`SELECT count(*) FROM games WHERE id='${GAMES[0].gameId}';`})).stdout.trim(),'1');
     const sourceId='55555555-5555-4555-8555-555555555555';
     const writeSource=(actor:string,game:string)=>`PREPARE source_write(uuid,uuid,uuid,uuid,text,text) AS ${CREATE_SOURCE_DRAFT_SQL};`+
@@ -760,6 +762,484 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
     assert.ok((await executePsql(config,{sql:platformWrite})).stdout.includes(platformSourceId));
     assert.ok((await executePsql(config,{sql:readSource(admin,platformGame)})).stdout.includes('private source'));
     assert.equal(pgQueryRows((await executePsql(config,{sql:readSource(alice,platformGame)})).stdout).length,0);
+
+    const gameUuid='91919191-9191-4191-8191-919191919191';
+    const revisionUuid='92929292-9292-4292-8292-929292929292';
+    const submission='93939393-9393-4393-8393-939393939393';
+    const validated=(actor=alice, target='NULL', fingerprint='a', key=submission, id=revisionUuid)=>`
+      SELECT outcome,game_id,revision_id,checksum FROM public.save_validated_source(
+        '${actor}','${curator}',${target},'${gameUuid}','${id}','${key}',
+        repeat('${fingerprint}',64),'{"title":"Validated draft","genre":"Puzzle"}',
+        '{"engine":{"id":"kaplay","version":"3001.0.19"}}','typescript','export default {}');`;
+    await assert.rejects(()=>executePsql(config,{sql:validated().replace("'typescript'","'invalid-language'")}));
+    assert.equal((await executePsql(config,{sql:`SELECT count(*) FROM games WHERE id='${gameUuid}'`})).stdout.trim(),'0',
+      'A failed source insert rolls back game creation');
+    await executePsql(config,{sql:`
+      GRANT INSERT(id,owner_id,title,tagline,description,genre),UPDATE(title)
+        ON public.games TO slopboy_test_web;
+      GRANT SELECT(id,game_id,created_by,created_at,language,source_text,engine_manifest,request_key,request_digest,source_digest),
+        INSERT(id,game_id,created_by,language,source_text,engine_manifest,source_digest,request_key,request_digest)
+        ON public.game_source_drafts TO slopboy_test_web;
+      GRANT INSERT(actor_id,action,target_type,target_id) ON public.audit_events TO slopboy_test_web;
+      GRANT EXECUTE ON FUNCTION public.save_validated_source(uuid,uuid,uuid,uuid,uuid,uuid,text,jsonb,jsonb,text,text)
+        TO slopboy_test_web;`});
+    const writeAsApp=()=>executePsql(config,{sql:'SET ROLE slopboy_test_web;'+validated()});
+    const results=await Promise.all([writeAsApp(),writeAsApp()]);
+
+    assert.deepEqual(results.map(r=>r.stdout.trim().split('\n').at(-1)!.split('|')[0]).sort(),['replayed','stored']);
+    for(const {stdout} of results){
+      const [,game,revision,digest]=stdout.trim().split('\n').at(-1)!.split('|');
+      assert.equal(game,gameUuid);
+      assert.equal(revision,revisionUuid);
+      assert.match(digest,/^[0-9a-f]{64}$/);
+    }
+    assert.match((await executePsql(config,{sql:validated(alice,'NULL','b')})).stdout,/^conflict/);
+    assert.match((await executePsql(config,{sql:validated(bob,"'"+gameUuid+"'")})).stdout,/^not_found/);
+    assert.match((await executePsql(config,{sql:validated(admin,"'"+gameUuid+"'")})).stdout,/^not_found/);
+    assert.equal((await executePsql(config,{sql:`SELECT owner_id,visibility,status FROM games WHERE id='${gameUuid}'`})).stdout.trim(),
+      alice+'|private|draft');
+    assert.match((await executePsql(config,{sql:readSource(alice,gameUuid)})).stdout,/export default/);
+    const editKey='98989898-9898-4898-8898-989898989898';
+    const editRevision='97979797-9797-4797-8797-979797979797';
+    assert.match((await executePsql(config,{sql:validated(alice,"'"+gameUuid+"'",'d',editKey,editRevision)
+      .replace('export default {}','export default { /* edit */ }')})).stdout,/^stored/);
+    assert.match((await executePsql(config,{sql:readSource(alice,gameUuid)})).stdout,/\/\* edit \*\//);
+    const restoreKey = '96969696-9696-4696-8696-969696969696';
+    const restoreRevision = '97979797-9797-4797-8797-979797979798';
+    const restore = validated(alice, "'" + gameUuid + "'", 'e', restoreKey, restoreRevision);
+    assert.match((await executePsql(config, {sql: 'SET ROLE slopboy_test_web;' + restore})).stdout, /stored/);
+    assert.match((await executePsql(config, {sql: 'SET ROLE slopboy_test_web;' + restore})).stdout, /replayed/);
+
+    await executePsql(config,{sql:`
+      GRANT SELECT(id,game_id,revision_number,release_version,status,engine_id,engine_version)
+        ON public.game_revisions TO slopboy_test_web;`});
+    const draftListing = (actor:string) => executePsql(config,{sql:`
+      SET ROLE slopboy_test_web;
+      PREPARE draft_listing(uuid,int) AS ${LIST_OWNED_GAMES_WITH_DRAFT_SQL};
+      EXECUTE draft_listing('${actor}',50);`});
+    const ownerDraft = pgQueryRows((await draftListing(alice)).stdout).find(row=>row.startsWith(gameUuid+'|'));
+    assert.ok(ownerDraft);
+    assert.match(ownerDraft,/\|[0-9]{4}-[0-9]{2}-[0-9]{2}[^|]*\|t$/);
+    assert.doesNotMatch(ownerDraft,/export default|source_digest|adapterProtocol/);
+    assert.ok(!pgQueryRows((await draftListing(bob)).stdout).some(row=>row.startsWith(gameUuid+'|')));
+    assert.ok(!pgQueryRows((await draftListing(admin)).stdout).some(row=>row.startsWith(gameUuid+'|')));
+
+    const history = (actor: string, before: string | null = null) => executePsql(config, {sql:
+      `SET ROLE slopboy_test_web;
+      PREPARE source_history(uuid,uuid,uuid,uuid) AS ${LIST_SOURCE_HISTORY_SQL};
+      EXECUTE source_history('${actor}','${gameUuid}','${curator}',${before ? "'" + before + "'" : 'NULL'});`});
+    const historicalSource = (actor: string, id: string) => executePsql(config, {sql:
+      `SET ROLE slopboy_test_web;
+      PREPARE source_version(uuid,uuid,uuid,uuid) AS ${READ_SOURCE_REVISION_SQL};
+      EXECUTE source_version('${actor}','${gameUuid}','${curator}','${id}');`});
+    const sourceVersionRows = (stdout: string) => pgQueryRows(stdout).filter(row => row !== 'SET');
+    const firstHistory = sourceVersionRows((await history(alice)).stdout);
+    assert.deepEqual(firstHistory.map(row => row.split('|')[0]), [restoreRevision, editRevision, revisionUuid]);
+    for (const id of [revisionUuid, restoreRevision]) {
+      assert.match((await historicalSource(alice, id)).stdout, /export default \{\}/);
+    }
+    assert.deepEqual(sourceVersionRows((await history(bob)).stdout), []);
+    assert.deepEqual(sourceVersionRows((await historicalSource(bob, revisionUuid)).stdout), []);
+    assert.deepEqual(sourceVersionRows((await history(alice, sourceId)).stdout), [], 'A cursor from another game is rejected');
+
+    await executePsql(config,{sql:`INSERT INTO game_source_drafts(id,game_id,created_by,language,source_text)
+      SELECT gen_random_uuid(), '${gameUuid}', '${alice}', 'typescript', 'old draft' FROM generate_series(1,55)`});
+    const latestLegacyDraft = pgQueryRows((await draftListing(alice)).stdout)
+      .find(row=>row.startsWith(gameUuid+'|'));
+    assert.match(latestLegacyDraft ?? '',/\|f$/,'The latest unvalidated draft supersedes older validated summaries');
+    const page = sourceVersionRows((await history(alice)).stdout).map(row => row.split('|')[0]);
+    assert.equal(page.length, 51);
+    const older = sourceVersionRows((await history(alice, page[49])).stdout).map(row => row.split('|')[0]);
+    assert.equal(older.length, 8);
+    assert.equal(older[0], page[50]);
+    assert.equal(new Set([...page.slice(0,50), ...older]).size, 58);
+    assert.match((await executePsql(config,{sql:validated(alice,"'"+gameUuid+"'",'a','94949494-9494-4494-8494-949494949494','95959595-9595-4595-8595-959595959595')})).stdout,/^quota/);
+    assert.match((await executePsql(config,{sql:validated()})).stdout,/^replayed/,'Retry does not spend quota');
+    const buildSource = (id: string) => executePsql(config,{sql:`
+      SET ROLE slopboy_test_web;
+      PREPARE build_source(uuid,uuid,uuid) AS ${READ_OWNED_BUILD_SOURCE_SQL};
+      EXECUTE build_source('${id}','${gameUuid}','${revisionUuid}');`});
+    const [ownedInput] = sourceVersionRows((await buildSource(alice)).stdout);
+    assert.match(ownedInput,/kaplay.*typescript\|[a-f0-9]{64}\|17$/);
+    assert.deepEqual(sourceVersionRows((await buildSource(bob)).stdout),[]);
+    assert.deepEqual(sourceVersionRows((await buildSource(admin)).stdout),[]);
+
+    // Stage uploads through the restricted app role, exercising the actual transaction and byte store.
+    await executePsql(config,{sql:`GRANT EXECUTE ON FUNCTION
+      public.staged_game_artifact(uuid,uuid,uuid,text,jsonb,bytea) TO slopboy_test_web`});
+    const path = 'src/game.ts';
+    const bytes = 'export default function setup() {}';
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const pngPath = 'assets/sprite.png';
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP1sAAAAASUVORK5CYII=','base64');
+    const pngHash = createHash('sha256').update(png).digest('hex');
+    const capacity = Buffer.byteLength(bytes)+png.length;
+    const manifest = {files:[
+      {path,bytes:Buffer.byteLength(bytes),sha256,mime:'text/typescript'},
+      {path:pngPath,bytes:png.length,sha256:pngHash,mime:'image/png'},
+    ]};
+    const stageKey = randomUUID();
+    const stagedCall = async (op:string, input:object={}, project:string|null=null, caller=alice, body:string|Buffer|null=null) => {
+      const quote = (v:string) => "'" + v.replaceAll("'", "''") + "'";
+      const args = [quote(caller),quote(gameUuid),project ? quote(project) : 'NULL',quote(op),
+        quote(JSON.stringify(input)),body === null ? 'NULL' : `decode('${Buffer.from(body).toString('hex')}','hex')`];
+      const r = await executePsql(config,{sql:`SET ROLE slopboy_test_web;
+        SELECT public.staged_game_artifact(${args.join(',')})`});
+      return JSON.parse(r.stdout.trim().split('\n').at(-1)!);
+    };
+    const input = {key:stageKey,manifest,quota:capacity};
+    const [reserved,replayed] = await Promise.all([stagedCall('initiate',input),stagedCall('initiate',input)]);
+    assert.ok(reserved.id && reserved.id === replayed.id);
+    const stage = reserved.id;
+    assert.equal((await stagedCall('initiate',{...input, key:randomUUID()})).error,'QUOTA');
+    assert.equal((await stagedCall('initiate',{...input,manifest:{files:[{...manifest.files[0],mime:'wrong'},manifest.files[1]]}})).error,'CONFLICT');
+    assert.equal((await stagedCall('finalize',{},stage,bob)).error,'NOT_FOUND');
+    assert.equal((await stagedCall('read',{path},stage)).error,'NOT_FOUND');
+    assert.equal((await stagedCall('finalize',{},stage)).error,'INCOMPLETE');
+    assert.equal((await stagedCall('upload',{path},stage,alice,bytes.replace('setup','other'))).error,'DIGEST_MISMATCH');
+    for (const result of await Promise.all([
+      stagedCall('upload',{path},stage,alice,bytes),stagedCall('upload',{path},stage,alice,bytes),
+    ])) assert.equal(result.stored,true);
+    assert.equal((await stagedCall('finalize',{},stage)).error,'INCOMPLETE','A missing asset blocks finalization');
+    assert.equal((await stagedCall('upload',{path:pngPath},stage,alice,png)).stored,true);
+    const finalized = await stagedCall('finalize',{},stage);
+    assert.ok(finalized.finalizedAt);
+    assert.deepEqual(await stagedCall('finalize',{},stage),finalized);
+    assert.equal((await stagedCall('upload',{path},stage,alice,bytes)).error,'FINALIZED');
+    assert.equal((await stagedCall('read',{path},stage,bob)).error,'NOT_FOUND');
+    const artifact = await stagedCall('read',{path},stage);
+    assert.equal(artifact.sha256,sha256);
+    const sprite = await stagedCall('read',{path:pngPath},stage);
+    assert.equal(sprite.sha256,pngHash);
+    assert.deepEqual(Buffer.from(sprite.body,'base64'),png);
+    assert.equal(Buffer.from(artifact.body,'base64').toString(),bytes);
+    await assert.rejects(() => executePsql(config,{sql:
+      'SET ROLE slopboy_test_web; SELECT body FROM public.staged_game_files'}));
+    await assert.rejects(() => executePsql(config,{sql:
+      `UPDATE public.staged_game_files SET body='modified' WHERE project_id='${stage}'`}));
+    const abandoned = await stagedCall('initiate',{...input,key:randomUUID(),quota:1024});
+    await executePsql(config,{sql:`UPDATE public.staged_game_projects SET expires_at=clock_timestamp()-interval '1 second'
+      WHERE id='${abandoned.id}'`});
+    assert.equal((await stagedCall('upload',{path},abandoned.id,alice,bytes)).error,'EXPIRED');
+    assert.ok((await stagedCall('initiate',{...input,key:randomUUID(),quota:capacity*2})).id);
+    assert.equal((await stagedCall('describe',{},abandoned.id)).error,'NOT_FOUND');
+
+    // Real durable jobs for the fixture-only CLI/worker, with no grants to the web role.
+    await assert.rejects(() => executePsql(config,{sql:
+      'SET ROLE slopboy_test_web; SELECT * FROM public.claim_fixture_build_job()'}));
+    const key = randomUUID();
+    const [firstJob,duplicateJob] = await Promise.all([enqueueFixture(config,key),enqueueFixture(config,key)]);
+    assert.ok(firstJob && duplicateJob);
+    assert.equal(firstJob.id,duplicateJob.id);
+    const [claimOne,claimTwo] = await Promise.all([claimFixture(config),claimFixture(config)]);
+    assert.equal(Number(Boolean(claimOne))+Number(Boolean(claimTwo)),1);
+    const claim = claimOne ?? claimTwo;
+    assert.ok(claim?.lease);
+    await executePsql(config,{sql:"UPDATE public.fixture_build_jobs SET lease_until=clock_timestamp()-interval '1 second'"});
+    const fresh = await claimFixture(config);
+    assert.ok(fresh?.lease);
+    assert.equal(fresh.id,claim.id);
+    assert.notEqual(fresh.lease,claim.lease);
+    const output = await produceFixtureArtifact();
+    assert.equal(output.status,'ready');
+    assert.equal(await finishFixture(config,claim.id,claim.lease,output),null);
+    assert.equal((await finishFixture(config,fresh.id,fresh.lease,output))?.status,'ready');
+
+    const secondKey = randomUUID();
+    await enqueueFixture(config,secondKey);
+    assert.equal((await runNextFixtureBuild(config)).status,'ready');
+    assert.equal((await fixtureStatus(config,key))?.sha256,(await fixtureStatus(config,secondKey))?.sha256);
+    assert.equal((await enqueueFixture(config,key))?.status,'ready');
+
+    const failedKey = randomUUID();
+    await enqueueFixture(config,failedKey);
+    for (const expected of ['queued','queued','failed']) {
+      assert.equal((await runNextFixtureBuild(config,() => runTrustedFixtureChild('timeout',50))).status,expected);
+    }
+    assert.equal((await fixtureStatus(config,failedKey))?.attempts,3);
+    assert.equal((await fixtureStatus(config,failedKey))?.error,'TIMEOUT');
+    const expiredKey = randomUUID();
+    await enqueueFixture(config,expiredKey);
+    const abandonedJob = await claimFixture(config);
+    assert.ok(abandonedJob?.lease);
+    await executePsql(config,{sql:`UPDATE public.fixture_build_jobs SET attempts=3,
+      lease_until=clock_timestamp()-interval '1 second' WHERE id='${abandonedJob.id}'`});
+    assert.equal((await runNextFixtureBuild(config)).status,'failed');
+    assert.equal((await fixtureStatus(config,expiredKey))?.error,'LEASE_EXPIRED');
+    assert.equal((await runNextFixtureBuild(config)).status,'idle');
+
+    await executePsql(config,{sql:`
+      GRANT EXECUTE ON FUNCTION public.list_cloud_save_backups(uuid,uuid),
+      public.reserve_cloud_save_backup(uuid,uuid,text,integer),
+      public.confirm_cloud_save_backup(uuid,uuid,uuid),
+      public.release_cloud_save_backup(uuid,uuid,uuid) TO slopboy_test_web;`});
+    const cloud=async(query:string)=>JSON.parse((await executePsql(config,{
+      sql:'SET ROLE slopboy_test_web;'+query,
+    })).stdout.trim().split('\n').at(-1)!);
+    const reserve=(account:string,payloadExpr:string,game=reviewed.gameId)=>
+      cloud(`SELECT public.reserve_cloud_save_backup('${account}','${game}',
+        encode(sha256(convert_to(${payloadExpr},'UTF8')),'hex'),octet_length(${payloadExpr}));`);
+    const list=(account:string,game=reviewed.gameId)=>
+      cloud(`SELECT public.list_cloud_save_backups('${account}','${game}');`);
+    const first=await reserve(alice,"'puzzle position'");
+    assert.equal(first.outcome,'reserved');
+    assert.match(first.storageKey,/^backups\/[a-f0-9-]+\/[a-f0-9-]+\/[a-f0-9-]+\/[a-f0-9]{64}\.json$/);
+    assert.deepEqual((await list(alice)).backups,[],'pending save must stay hidden');
+    assert.equal((await list(alice)).usedBytes,15,'pending quota is reserved');
+    assert.equal((await reserve(alice,"'puzzle position'")).outcome,'in_progress');
+    // A stale reservation still owns its bytes and key. Release cannot race a delayed PUT.
+    await executePsql(config,{sql:`UPDATE public.cloud_save_backups SET created_at=clock_timestamp()-interval '2 hours',last_attempt_at=clock_timestamp()-interval '61 seconds' WHERE id='${first.backupId}'`});
+    await executePsql(config,{sql:`SET ROLE slopboy_test_web;SELECT public.release_cloud_save_backup('${alice}','${reviewed.gameId}','${first.backupId}');`});
+    assert.equal((await list(alice)).usedBytes,15);
+    await assert.rejects(()=>migrateDown(config,migrationsDir,10),/Pending legacy cloud reservations retained/);
+    assert.deepEqual((await migrateUp(config,migrationsDir)).versions,[12,13,14,15,16]);
+    const legacyRetries=await Promise.all([reserve(alice,"'puzzle position'"),reserve(alice,"'puzzle position'"),reserve(alice,"'puzzle position'")]);
+    assert.equal(legacyRetries.filter(x=>x.outcome==='reserved').length,1);
+    assert.equal(legacyRetries.filter(x=>x.outcome==='in_progress').length,2);
+    const retried=legacyRetries.find(x=>x.outcome==='reserved');
+    assert.equal(retried.backupId,first.backupId);
+    assert.equal(retried.storageKey,first.storageKey);
+    assert.equal((await list(alice)).usedBytes,15);
+    assert.equal((await cloud(`SELECT public.confirm_cloud_save_backup('${bob}','${reviewed.gameId}','${first.backupId}');`)).outcome,'not_found');
+    const confirmed=await cloud(`SELECT public.confirm_cloud_save_backup('${alice}','${reviewed.gameId}','${first.backupId}');`);
+    assert.equal(confirmed.outcome,'stored');
+    assert.equal(confirmed.backups.length,1);
+    assert.equal((await reserve(alice,"'puzzle position'")).outcome,'replayed');
+    assert.deepEqual(await list(bob),{usedBytes:0,backups:[]});
+    assert.ok(!JSON.stringify(await list(alice)).includes('puzzle position'));
+    assert.equal((await reserve(alice,"repeat('é',131073)")).outcome,'invalid');
+    assert.equal((await reserve(alice,"'private draft'",gameUuid)).outcome,'not_found');
+    await assert.rejects(()=>executePsql(config,{sql:'SET ROLE slopboy_test_web;SELECT storage_key FROM public.cloud_save_backups'}));
+    await assert.rejects(()=>executePsql(config,{sql:'SET ROLE slopboy_test_web;SELECT payload FROM public.cloud_save_backups'}));
+    const competing=await Promise.all(Array.from({length:6},(_,i)=>reserve(alice,`'new position ${i}'`)));
+    assert.equal(competing.filter(item=>item.outcome==='reserved').length,4);
+    assert.equal(competing.filter(item=>item.outcome==='quota').length,2);
+    for(const item of competing.filter(row=>row.outcome==='reserved')){
+      await cloud(`SELECT public.confirm_cloud_save_backup('${alice}','${reviewed.gameId}','${item.backupId}');`);
+    }
+    assert.equal((await list(alice)).backups.length,5);
+    await executePsql(config,{sql:`SET ROLE slopboy_test_web;SELECT public.release_cloud_save_backup('${alice}','${reviewed.gameId}','${first.backupId}');`});
+    assert.equal((await list(alice)).backups.length,5,'releasing cannot delete ready save');
+
+    // Trusted test-only metadata inserts cover the 10 MiB cap across distinct games.
+    await executePsql(config,{sql:`
+      WITH archived AS (
+        INSERT INTO public.games(id,owner_id,title,genre)
+        SELECT gen_random_uuid(),'${bob}','Archived quota fixture','Puzzle'
+        FROM generate_series(1,8) RETURNING id
+      ), keyed AS (
+        SELECT id AS game_id,row_number() OVER() AS game_number FROM archived
+      ), expanded AS (
+        SELECT gen_random_uuid() AS backup_id,game_id,game_number,n
+        FROM keyed CROSS JOIN generate_series(1,5) n
+      )
+      INSERT INTO public.cloud_save_backups(id,account_id,game_id,storage_key,byte_size,digest,status,ready_at)
+      SELECT backup_id,'${bob}',game_id,'backups/${bob}/'||game_id||'/'||backup_id||'/'||
+        lpad(to_hex((game_number*10+n)::bigint),64,'0')||'.json',262144,
+        lpad(to_hex((game_number*10+n)::bigint),64,'0'),'ready',clock_timestamp()
+      FROM expanded;`});
+    assert.deepEqual(await list(bob),{usedBytes:10485760,backups:[]});
+    assert.equal((await reserve(bob,"'new position'")).outcome,'quota');
+
+
+    // Named snapshots stay separate from legacy listings and share account quota.
+    await assert.rejects(()=>executePsql(config,{sql:`SET ROLE slopboy_test_web;SELECT public.list_named_cloud_snapshots('${admin}','${reviewed.gameId}')`}));
+    await executePsql(config,{sql:`GRANT EXECUTE ON FUNCTION public.list_named_cloud_snapshots(uuid,uuid),
+      public.reserve_named_cloud_snapshot(uuid,uuid,text,integer,jsonb),
+      public.confirm_named_cloud_snapshot(uuid,uuid,uuid),
+      public.lookup_named_cloud_snapshot(uuid,uuid,uuid) TO slopboy_test_web;`});
+    const meta=JSON.stringify({slotId:'11111111-1111-4111-8111-111111111111',slotName:'Adventure',
+      snapshotId:'22222222-2222-4222-8222-222222222222',snapshotName:'Before boss',
+      kind:'manual',revisionId:reviewed.revisionId,releaseVersion:null,schemaVersion:2,
+      hardwareId:'slopboy-1000@0.1.0',snapshotCreatedAt:1234,payloadBytes:10,payloadDigest:'c'.repeat(64)});
+    const namedReserve=(actor:string,digest='d',metadata=meta)=>cloud(`SELECT public.reserve_named_cloud_snapshot('${actor}','${reviewed.gameId}',repeat('${digest}',64),500,'${metadata}'::jsonb);`);
+    const namedList=(actor:string)=>cloud(`SELECT coalesce(public.list_named_cloud_snapshots('${actor}','${reviewed.gameId}'),'null'::jsonb);`);
+    const namedLookup=(actor:string,id:string)=>cloud(`SELECT coalesce(public.lookup_named_cloud_snapshot('${actor}','${reviewed.gameId}','${id}'),'null'::jsonb);`);
+    assert.equal(await namedList(alice),null);
+    assert.equal((await namedReserve(alice)).outcome,'not_found');
+    assert.equal((await namedReserve(admin,'e',JSON.stringify({...JSON.parse(meta),data:'not metadata'}))).outcome,'invalid');
+    assert.equal((await namedReserve(admin,'e',JSON.stringify({...JSON.parse(meta),revisionId:collisionRevision}))).outcome,'invalid');
+    const named=await namedReserve(admin);
+    assert.equal(named.outcome,'reserved');
+    assert.equal((await namedList(admin)).usedBytes,500);
+    assert.deepEqual((await namedList(admin)).snapshots,[]);
+    assert.equal(await namedLookup(admin,named.backupId),null);
+    assert.equal((await namedReserve(admin)).outcome,'in_progress');
+    await executePsql(config,{sql:`UPDATE public.named_cloud_snapshots SET last_attempt_at=clock_timestamp()-interval '61 seconds' WHERE id='${named.backupId}'`});
+    const resumed=await namedReserve(admin);
+    assert.equal(resumed.outcome,'resumed');
+    assert.equal(resumed.backupId,named.backupId);
+    assert.equal(resumed.storageKey,named.storageKey);
+    assert.equal((await namedList(admin)).usedBytes,500);
+    assert.equal((await namedReserve(admin)).outcome,'in_progress');
+    assert.equal(await namedLookup(admin,named.backupId),null);
+    // Only one concurrent retry obtains a lease for the same immutable object.
+    await executePsql(config,{sql:`UPDATE public.named_cloud_snapshots SET last_attempt_at=clock_timestamp()-interval '61 seconds' WHERE id='${named.backupId}'`});
+    const retries=await Promise.all([namedReserve(admin),namedReserve(admin),namedReserve(admin)]);
+    assert.equal(retries.filter(x=>x.outcome==='resumed').length,1);
+    assert.equal(retries.filter(x=>x.outcome==='in_progress').length,2);
+    assert.equal((await cloud(`SELECT public.confirm_named_cloud_snapshot('${alice}','${reviewed.gameId}','${named.backupId}');`)).outcome,'not_found');
+    assert.equal((await cloud(`SELECT public.confirm_named_cloud_snapshot('${admin}','${reviewed.gameId}','${named.backupId}');`)).outcome,'stored');
+    const namedListing=await namedList(admin);
+    assert.equal(namedListing.snapshots[0].snapshotName,'Before boss');
+    assert.equal(namedListing.snapshots[0].schemaVersion,2);
+    assert.ok(!JSON.stringify(namedListing).includes('storageKey'));
+    assert.equal((await namedLookup(admin,named.backupId)).storageKey,named.storageKey);
+    assert.equal(await namedLookup(bob,named.backupId),null);
+    assert.deepEqual(await list(admin),{usedBytes:500,backups:[]});
+    assert.equal((await namedReserve(admin)).outcome,'replayed');
+    await assert.rejects(()=>executePsql(config,{sql:'SET ROLE slopboy_test_web;SELECT storage_key FROM public.named_cloud_snapshots'}));
+    // Persistent rate limits apply across requests/instances, not across identities.
+    await assert.rejects(()=>executePsql(config,{sql:`SET ROLE slopboy_test_web; SELECT public.consume_named_cloud_request('${admin}')`}));
+    await executePsql(config,{sql:'GRANT EXECUTE ON FUNCTION public.consume_named_cloud_request(uuid) TO slopboy_test_web'});
+    const consume=(actor:string)=>cloud(`SELECT to_jsonb(public.consume_named_cloud_request('${actor}'));`);
+    assert.equal(await consume(alice),false);
+    assert.equal(await consume(admin),true);
+    await assert.rejects(()=>executePsql(config,{sql:'SET ROLE slopboy_test_web;SELECT * FROM public.named_cloud_request_budget'}));
+    await executePsql(config,{sql:`UPDATE public.named_cloud_request_budget SET minute_window=-1,day_count=198 WHERE account_id='${admin}'`});
+    const budget=await Promise.all([consume(admin),consume(admin),consume(admin),consume(admin)]);
+    assert.equal(budget.filter(Boolean).length,2);
+    assert.equal(await consume(admin),false);
+    await executePsql(config,{sql:`UPDATE public.named_cloud_request_budget SET minute_window=-1,day_window=-1 WHERE account_id='${admin}';
+      UPDATE public.named_cloud_global_budget SET day_count=1000 WHERE singleton;`});
+    assert.equal(await consume(admin),false);
+    await executePsql(config,{sql:'UPDATE public.named_cloud_global_budget SET day_window=-1 WHERE singleton'});
+    assert.equal(await consume(admin),true);
+    {
+    // Owner-only managed lane: no permissions granted to the application.
+    const device=randomUUID(),otherDevice=randomUUID();
+    const managed=async(query:string)=>JSON.parse((await executePsql(config,{sql:query})).stdout.trim().split('\n').at(-1)!);
+    const managedList=(deviceId:string,actor=admin)=>managed(`SELECT coalesce(public.list_managed_auto_snapshots('${actor}','${reviewed.gameId}','${deviceId}'),'null'::jsonb)`);
+    const managedReserve=(deviceId:string,n:number,actor=admin,kind='auto')=>managed(`SELECT public.reserve_managed_auto_snapshot('${actor}','${reviewed.gameId}','${deviceId}',lpad(to_hex(${n}),64,'0'),500,'${JSON.stringify({...JSON.parse(meta),kind,snapshotId:randomUUID()})}'::jsonb)`);
+    const managedConfirm=(deviceId:string,id:string,actor=admin)=>managed(`SELECT public.confirm_managed_auto_snapshot('${actor}','${reviewed.gameId}','${deviceId}','${id}')`);
+    const managedLookup=(deviceId:string,id:string,actor=admin)=>managed(`SELECT coalesce(public.lookup_managed_auto_snapshot('${actor}','${reviewed.gameId}','${deviceId}','${id}'),'null'::jsonb)`);
+    await assert.rejects(()=>executePsql(config,{sql:`SET ROLE slopboy_test_web;SELECT public.list_managed_auto_snapshots('${admin}','${reviewed.gameId}','${device}')`}));
+    await assert.rejects(()=>executePsql(config,{sql:'SET ROLE slopboy_test_web;SELECT * FROM public.managed_auto_snapshots'}));
+    assert.equal(await managedList(device,alice),null);
+    assert.equal((await managedReserve(device,1,alice)).outcome,'not_found');
+    assert.equal((await managedReserve(device,1,admin,'manual')).outcome,'invalid');
+    const ids:string[]=[];
+    for(let n=1;n<=6;n++){
+      const next=await managedReserve(device,n);
+      assert.equal(next.outcome,'reserved');ids.push(next.backupId);
+      assert.equal((await managedReserve(device,100+n)).outcome,'in_progress');
+      assert.equal((await managedList(device)).snapshots.length,Math.min(n-1,5),'pending must not retire ready entries');
+      assert.equal(await managedLookup(device,next.backupId),null);
+      assert.equal((await managedConfirm(otherDevice,next.backupId)).outcome,'not_found');
+      assert.equal((await managedConfirm(device,next.backupId,alice)).outcome,'not_found');
+      assert.equal((await managedConfirm(device,next.backupId)).outcome,'stored');
+    }
+    const latest=await managedList(device);
+    assert.equal(latest.snapshots.length,5);
+    assert.deepEqual(latest.snapshots.map((x:{id:string})=>x.id).sort(),ids.slice(1).sort());
+    assert.equal(latest.usedBytes,3500,'retired object remains charged with pinned backup');
+    assert.equal(await managedLookup(device,ids[0]),null);
+    assert.equal((await managedLookup(device,ids[5])).id,ids[5]);
+    assert.equal(await managedLookup(otherDevice,ids[5]),null);
+    assert.equal(await managedLookup(device,ids[5],alice),null);
+    await assert.rejects(()=>executePsql(config,{sql:`SET ROLE slopboy_test_web;SELECT public.lookup_managed_auto_snapshot('${admin}','${reviewed.gameId}','${device}','${ids[5]}')`}));
+    assert.equal((await managedConfirm(device,ids[0])).outcome,'retired');
+    assert.equal((await managedReserve(device,1)).outcome,'retired');
+    assert.equal((await managedList(otherDevice)).snapshots.length,0);
+    const other=await managedReserve(otherDevice,1);
+    assert.equal(other.outcome,'reserved');
+    assert.equal((await managedConfirm(otherDevice,other.backupId)).outcome,'stored');
+    assert.equal((await namedList(admin)).snapshots.length,1);
+    assert.equal((await namedList(admin)).usedBytes,4000);
+    assert.equal((await list(admin)).usedBytes,4000);
+    const atomicDevice=randomUUID(),atomicOther=randomUUID();
+    const makeRaw=(n:number)=>{
+      const data='state '+n;
+      return JSON.stringify({format:'slopboy-cloud-snapshot-v1',gameId:reviewed.gameId,hardwareId:'slopboy-1000',hardwareVersion:'0.1.0',slotId:randomUUID(),slotName:'Run',
+        snapshot:{id:randomUUID(),name:'Autosave',kind:'auto',revisionId:reviewed.revisionId,releaseVersion:null,schemaVersion:1,createdAt:1234+n,data,bytes:Buffer.byteLength(data),digest:createHash('sha256').update(data).digest('hex')}});
+    };
+    const atomicStore=(raw:string,dev=atomicDevice,actor=admin)=>managed(`SELECT public.store_atomic_managed_autosave('${actor}','${reviewed.gameId}','${dev}',$fixture$${raw}$fixture$)`);
+    const atomicRead=(id:string,dev=atomicDevice,actor=admin)=>managed(`SELECT coalesce(public.read_atomic_managed_autosave('${actor}','${reviewed.gameId}','${dev}','${id}'),'null'::jsonb)`);
+    const raws=Array.from({length:7},(_,i)=>makeRaw(i));
+    assert.equal((await atomicStore(raws[0],device)).outcome,'in_progress');
+    assert.equal((await atomicStore(raws[0],atomicDevice,alice)).outcome,'not_found');
+    assert.equal((await atomicStore(raws[0].replace('state 0','broken!'))).outcome,'invalid');
+    const firstAtomic=await atomicStore(raws[0]);
+    assert.equal(firstAtomic.outcome,'stored');
+    const firstId=firstAtomic.snapshots[0].id;
+    assert.equal((await atomicStore(raws[0])).outcome,'replayed');
+    for(const raw of raws.slice(1))assert.equal((await atomicStore(raw)).outcome,'stored');
+    const ring=await managedList(atomicDevice);
+    assert.equal(ring.snapshots.length,5);
+    assert.equal(ring.usedBytes,4000+raws.slice(-5).reduce((n,raw)=>n+Buffer.byteLength(raw),0));
+    assert.equal(await atomicRead(firstId),null);
+    const current=ring.snapshots.find((row:{digest:string})=>row.digest===createHash('sha256').update(raws[6]).digest('hex'));
+    assert.equal((await atomicRead(current.id)).snapshot,raws[6]);
+    assert.equal(await atomicRead(current.id,atomicOther),null);
+    assert.equal(await atomicRead(current.id,atomicDevice,alice),null);
+    assert.equal((await atomicStore(raws[0],atomicOther)).outcome,'stored');
+    assert.equal((await managedList(atomicDevice)).snapshots.length,5);
+    await assert.rejects(()=>executePsql(config,{sql:`SET ROLE slopboy_test_web;SELECT public.read_atomic_managed_autosave('${admin}','${reviewed.gameId}','${atomicDevice}','${current.id}')`}));
+    const discover=(actor=admin,gameId=reviewed.gameId)=>managed(`SELECT coalesce(public.list_atomic_managed_devices('${actor}','${gameId}'),'null'::jsonb)`);
+    const streams=await discover();
+    assert.equal(streams.length,2);
+    assert.deepEqual(streams.map((row:{deviceId:string;count:number})=>[row.deviceId,row.count]).sort(),[[atomicDevice,5],[atomicOther,1]].sort());
+    assert.equal(await discover(alice),null);
+    assert.equal(await discover(admin,randomUUID()),null);
+    await assert.rejects(()=>executePsql(config,{sql:`SET ROLE slopboy_test_web;SELECT public.list_atomic_managed_devices('${admin}','${reviewed.gameId}')`}));
+    // Named transactional copies: no overwrite without exact target, no resurrection.
+    const protectedRaw=(n:number)=>{const value=JSON.parse(makeRaw(n));value.snapshot.kind='backup';return JSON.stringify(value);};
+    const namedStore=(raw:string,actor=admin,target?:{id:string;digest:string})=>managed(`SELECT public.store_atomic_named_snapshot('${actor}','${reviewed.gameId}',$fixture$${raw}$fixture$,${target?"'"+target.id+"'":"NULL"},${target?"'"+target.digest+"'":"NULL"})`);
+    const namedDelete=(target:{id:string;digest:string},actor=admin)=>managed(`SELECT public.delete_atomic_named_snapshot('${actor}','${reviewed.gameId}','${target.id}','${target.digest}')`);
+    const namedRead=(id:string,actor=admin)=>managed(`SELECT coalesce(public.read_atomic_named_snapshot('${actor}','${reviewed.gameId}','${id}'),'null'::jsonb)`);
+    const deletedIds=()=>managed(`SELECT public.list_deleted_named_snapshot_ids('${admin}','${reviewed.gameId}')`);
+    const protectedRaws=Array.from({length:6},(_,i)=>protectedRaw(100+i));
+    const pinnedBefore=await namedList(admin);
+    const originalObject=pinnedBefore.snapshots[0];
+    assert.equal((await namedStore(protectedRaws[0],alice)).outcome,'not_found');
+    assert.equal((await namedDelete(originalObject)).outcome,'changed');
+    for(const raw of protectedRaws.slice(0,4))assert.equal((await namedStore(raw)).outcome,'stored');
+    const atLimit=await namedList(admin);
+    assert.equal(atLimit.snapshots.length,5);
+    assert.equal((await namedStore(protectedRaws[4])).outcome,'quota');
+    const target=atLimit.snapshots.find((row:{digest:string})=>row.digest===createHash('sha256').update(protectedRaws[0]).digest('hex'));
+    assert.equal((await namedRead(target.id)).snapshot,protectedRaws[0]);
+    assert.equal(await namedRead(target.id,alice),null);
+    assert.equal((await namedDelete(target,alice)).outcome,'not_found');
+    assert.equal((await namedStore(protectedRaws[4],admin,{...target,digest:'a'.repeat(64)})).outcome,'changed');
+    assert.equal((await namedStore(protectedRaws[4].replace('state 104','corrupted'),admin,target)).outcome,'invalid');
+    assert.equal((await namedRead(target.id)).snapshot,protectedRaws[0]);
+    assert.equal((await namedStore(protectedRaws[4],admin,target)).outcome,'stored');
+    assert.equal((await namedStore(protectedRaws[4],admin,target)).outcome,'replayed');
+    assert.equal(await namedRead(target.id),null);
+    assert.equal((await namedStore(protectedRaws[0])).outcome,'deleted');
+    const renamed=JSON.parse(protectedRaws[0]);renamed.snapshot.name='Renamed';
+    assert.equal((await namedStore(JSON.stringify(renamed))).outcome,'deleted');
+    const replaced=await namedList(admin);
+    assert.equal(replaced.snapshots.length,5);
+    const last=replaced.snapshots.find((row:{digest:string})=>row.digest===createHash('sha256').update(protectedRaws[4]).digest('hex'));
+    assert.equal((await namedDelete(last)).outcome,'deleted');
+    assert.equal((await namedDelete(last)).outcome,'replayed');
+    assert.equal((await namedList(admin)).snapshots.length,4);
+    assert.equal((await namedList(admin)).usedBytes,replaced.usedBytes-last.bytes);
+    assert.deepEqual((await deletedIds()).sort(),[target.snapshotId,last.snapshotId].sort());
+    assert.equal((await namedStore(protectedRaws[5])).outcome,'stored');
+    await assert.rejects(()=>executePsql(config,{sql:`SET ROLE slopboy_test_web;SELECT public.delete_atomic_named_snapshot('${admin}','${reviewed.gameId}','${last.id}','${last.digest}')`}));
+    await assert.rejects(()=>migrateDown(config,migrationsDir,15),/Transactional named saves or deletion history retained/);
+    // Disposable fixtures only.
+    await executePsql(config,{sql:'DELETE FROM public.named_cloud_snapshots WHERE storage_key IS NULL; DELETE FROM public.named_cloud_deleted_snapshots'});
+    await assert.rejects(()=>migrateDown(config,migrationsDir,13),/Transactional managed autosaves retained/);
+    // Only the disposable test database: clear transactional fixtures before testing old rollback.
+    await executePsql(config,{sql:'DELETE FROM public.managed_auto_snapshots WHERE storage_key IS NULL'});
+    await assert.rejects(()=>migrateDown(config,migrationsDir,11),/Managed autosaves retained/);
+    // Disposable PostgreSQL test fixture only; never a hosted cleanup path.
+    await executePsql(config,{sql:'DELETE FROM public.managed_auto_snapshots'});
+
+    }
+    // Each migration rolls back independently. 010 removes only budget/attempt metadata;
+    // 009 must still refuse to drop a retained named snapshot.
+    await assert.rejects(()=>migrateDown(config,migrationsDir,8),/Named cloud snapshots retained/);
+    // Disposable fixture cleanup only, not an application or hosted deletion path.
+    await executePsql(config,{sql:'DELETE FROM public.named_cloud_snapshots'});
+
+    assert.deepEqual((await migrateDown(config,migrationsDir,4)).versions,[9,8,7,6,5]);
+    assert.match((await executePsql(config,{sql:`SELECT source_text FROM game_source_drafts WHERE id='${revisionUuid}'`})).stdout,/export default/);
+    assert.deepEqual((await migrateUp(config,migrationsDir)).versions,[5,6,7,8,9,10,11,12,13,14,15,16]);
 
   } finally {
     // Stop server and clean up temporary cluster

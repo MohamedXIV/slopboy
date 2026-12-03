@@ -5,6 +5,10 @@
 **Primary implementation roadmap:** [ROADMAP.md](../../ROADMAP.md). **Architectural core:** ADR-002 → ADR-003 → ADR-004 → ADR-005.  
 **GitHub tracking:** [Project #7](https://github.com/users/MohamedXIV/projects/7), deferred Epic issues [#50–#55](https://github.com/MohamedXIV/slopboy/issues/50), and their execution issues [#56–#67](https://github.com/MohamedXIV/slopboy/issues/56).
 
+**Current save UX direction (#36, owner approved):** conventional separate Autosaves (rolling latest five per game/device) and player-managed manual/permanent backups, with hidden internal session identities, search/sort, per-save cloud backup and optional automatic cloud sync. Local-first; cloud retention and quota-safe reconciliation precede automated sync. See [ADR-006](../architecture/adr-006-game-save-management.md).
+
+**Current (not deferred) AI onboarding UX:** [#102](https://github.com/MohamedXIV/slopboy/issues/102) proposes an open `/ai` page that accepts the player's free-form game idea with **Genre optional** and shares versioned, accurate game authoring constraints with ChatGPT/Claude. This is not a new engine, authenticated connector, social/publishing feature or alternative to secure private-draft gates.
+
 ## Why this exists
 
 The first Slopboy release must be modest, but many of its fundamental entities (game IDs, accounts, revisions, device profiles, saves, engine adapters, moderation, catalog, host runtime) will be reused by more advanced systems. We want to **plan extension seams today**, while explicitly **not building speculative systems early**.
@@ -20,9 +24,11 @@ When an AI coding agent implements a current Epic, it should:
 ## Non-negotiable current direction
 
 - **Agent-native platform:** games primarily authored within ChatGPT, Claude and future AI clients; OAuth-linked Remote MCP submits code on behalf of the creator. Manual paste of framework-template code is an equally legitimate first-class fallback (ADR-005).
+- **Cheap, private authoring history:** pasted AI source stays in owner-scoped, append-only Neon draft revisions with immutable UUIDs and digests, not per-player public GitHub repositories; choosing an earlier version creates a new revision instead of replacing history. AI prompts can link back to a clean import route, but must not encode private source in URLs. See [#104](https://github.com/MohamedXIV/slopboy/issues/104) and ADR-006.
 - **Multiple roles, one account:** guests can play, a user can be both player and creator, admin privileges are separately enforced. Private drafts by default, explicit friends sharing, human review before public listing.
 - **Approved frameworks:** pinned KAPLAY first candidate, Phaser 4 future adapter, optional PixiJS evaluation; new submissions are approved game modules/assets, not arbitrary standalone HTML/CSS/JS sites. Browser sandbox and build isolation remain compulsory.
-- **Fantasy hardware is display-only:** logical resolution, aspect ratio, indexed color count, plus actual physical input mapping. No fake CPU, RAM, ROM/cartridge byte limit, save capacity, audio voice limit or fixed hardware FPS. Game performance/service quotas are operational constraints, not simulated chips.
+- **Fantasy hardware is display-only & multi-generational:** each handheld profile defines logical resolution, aspect ratio, indexed color count, and physical input mapping — no fake CPU, RAM, ROM/cartridge byte limit, save capacity, audio voice limit or fixed hardware FPS. **Crucially, `160 × 144` with 4 indexed colors belongs to the first starter device (`Slopboy 1000`) only**, not the entire platform. Future handheld generations will progress to higher logical resolutions, richer color palettes, and evolved control layouts — inspired by the generational arc of handheld gaming history (without cloning commercial consoles or necessarily reaching modern flagship hardware; each future tier will be studied before adoption). Current marketing/home copy is exploratory placeholder copy, not a final hardware spec.
+- **Dedicated Devices locker (`/devices`):** separate from Home (`/`), `/devices` is the player's hardware collection view showing owned/unlocked handhelds alongside locked future devices (connected later to Epic #50 progression/unlocks and Epic #55 device personalization).
 - **One runtime lifecycle contract:** device/game boot, suspend, shutdown, save, cartridge insertion/ejection and swap are distinct states. The same live game session survives display-only fullscreen changes; real power-off stops execution and audio.
 - **Offline-first:** local guest saves and installed game content work without account/network; server cloud sync is opt-in with real quotas and conflicts. New game/revision UUID identities are stable through title and cover changes.
 - **$0-first:** do not silently sign up for paid resources. Next.js frontend stays on Vercel for now; Render is only a potential future replacement for **frontend/Next.js hosting**. Neon is the separate backend/Auth/Object Storage/MCP-functions candidate.
@@ -41,7 +47,7 @@ When an AI coding agent implements a current Epic, it should:
 
 ### 1. Achievements, progression, Slop Coins and unlocks
 
-Initial Slopboy concept includes **one earned platform currency**, Slop Coins, and optional themed achievements per game. Game progression can unlock fantasy devices, selected games, physical shell colors, stickers, limited editions, boot animations and other cosmetic content. There should be generous starting choices, no forced grind and no pay-to-win expectation. Game-specific achievements and unlock criteria must have stable, authored, reviewable IDs; not every game needs a story or achievements.
+Initial Slopboy concept includes **one earned platform currency**, Slop Coins, and optional themed achievements per game. Game progression can unlock fantasy devices (higher-generation handheld profiles with expanded display/color capabilities), selected games, physical shell colors, stickers, limited editions, boot animations and other cosmetic content. The `/devices` route serves as the player's hardware shelf for viewing unlocked/owned consoles versus locked devices. There should be generous starting choices, no forced grind and no pay-to-win expectation. Game-specific achievements and unlock criteria must have stable, authored, reviewable IDs; not every game needs a story or achievements.
 
 **Trust boundary:** the agent-authored game runs as untrusted client code. It can propose achievement events, but those are **not proof** for a server-minted wallet. Design for replay protection, limits, moderation, server-authorized grants and an audited, idempotent balance ledger only when the economy is implemented. Guest offline achievement progress may be provisional, not spendable global currency.
 
@@ -118,3 +124,7 @@ If the current scope does not require an answer, **document the uncertainty** in
 - Keep earlier spec history for audit, but supersede contradictory older language explicitly; no outdated “CPU/RAM/ROM restrictions” in current implementations.
 - A game runtime or device update must never silently reinterpret or corrupt published cartridges, published engine versions, user ownership or saves.
 - Make the document available to code agents via root [AGENTS.md](../../AGENTS.md), [CLAUDE.md](../../CLAUDE.md) and [README.md](../../README.md); it must be part of agent onboarding, not only conversational memory.
+
+## Game save management (#36)
+
+Owner-approved optional persistence: none, persistent profile data, auto, manual, or both; named playthroughs and snapshots, active save, in-player management, explicit compatibility and offline-first opt-in cloud sync. See [ADR-006](../architecture/adr-006-game-save-management.md). No arbitrary emulator RAM capture or silent overwrite.

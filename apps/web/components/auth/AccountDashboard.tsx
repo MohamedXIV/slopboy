@@ -2,8 +2,8 @@
 
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
-import Link from 'next/link';
-import {Alert,Card,Spinner} from '@heroui/react';
+import {Alert,Card,Chip,Spinner} from '@heroui/react';
+import {V2ActionLink,V2TextLink} from '../v2/V2RouteControls';
 import SignOutButton from './SignOutButton';
 import ActivateProfileButton from './ActivateProfileButton';
 
@@ -13,10 +13,10 @@ type Revision={
   id:string;revisionNumber:number;releaseVersion:string|null;
   status:string;engineId:string;engineVersion:string;
 };
-type Game={id:string;title:string;status:string;visibility:string;latestRevision:Revision|null};
+type Game={id:string;title:string;status:string;visibility:string;latestRevision:Revision|null;sourceDraft:{savedAt:string;validated:boolean}|null};
 type Account={user:User;profile:Profile|null};
 
-export default function AccountDashboard(){
+export default function AccountDashboard({trustedPreviewEnabled}:{trustedPreviewEnabled:boolean}){
   const router=useRouter();
   const [account,setAccount]=useState<Account|null>(null);
   const [games,setGames]=useState<readonly Game[]>([]);
@@ -59,30 +59,28 @@ export default function AccountDashboard(){
     }
   },[router]);
   useEffect(()=>{
-    // Start the request after React has committed, not via a synchronous
-    // state update during the effect itself.
     let active=true;
     queueMicrotask(()=>{if(active)void refresh();});
     const ref=generation;
     return()=>{active=false;ref.current++;};
   },[refresh]);
 
-  if(status==='loading')return <main className="mx-auto w-full max-w-2xl px-4 py-12">
+  if(status==='loading')return <main className="mx-auto w-full max-w-3xl px-4 py-12">
     <Card>
-      <Card.Content className="flex flex-row items-center gap-3">
+      <Card.Content className="flex flex-row items-center gap-3 p-6">
         <Spinner size="sm"/>
         <p role="status" className="text-sm text-muted">Checking your private account…</p>
       </Card.Content>
     </Card>
   </main>;
 
-  if(status==='unavailable'||!account)return <main className="mx-auto w-full max-w-2xl px-4 py-12">
+  if(status==='unavailable'||!account)return <main className="mx-auto w-full max-w-3xl px-4 py-12">
     <Card>
-      <Card.Header>
-        <Card.Title>Account service unavailable</Card.Title>
+      <Card.Header className="p-6 pb-2">
+        <Card.Title className="text-2xl font-normal">Account service unavailable</Card.Title>
         <Card.Description>Sign-in or private storage could not be verified.</Card.Description>
       </Card.Header>
-      <Card.Content>
+      <Card.Content className="p-6 pt-3">
         <Alert status="warning">
           <Alert.Indicator/>
           <Alert.Content>
@@ -91,84 +89,104 @@ export default function AccountDashboard(){
           </Alert.Content>
         </Alert>
       </Card.Content>
-      <Card.Footer>
-        <Link className="link" href="/library">Open guest library</Link>
+      <Card.Footer className="p-6 pt-0">
+        <V2ActionLink href="/library" variant="secondary" size="sm">Open guest library ↗</V2ActionLink>
       </Card.Footer>
     </Card>
   </main>;
 
   const {user,profile}=account;
-  return <main className="mx-auto w-full max-w-2xl px-4 py-12">
-    <Card>
-      <Card.Header>
-        <p className="text-xs font-semibold uppercase tracking-widest text-muted">Slopboy · Private account</p>
-        <Card.Title>Hello, {user.displayName}</Card.Title>
-        <Card.Description>Signed in as {user.email}</Card.Description>
+  return <main className="mx-auto w-full max-w-3xl px-4 py-12 flex flex-col gap-6">
+    <header className="flex flex-wrap items-end justify-between gap-4 border-b border-separator pb-5">
+      <div>
+        <p className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-accent">Slopboy · Private account</p>
+        <h1 className="mt-2 text-3xl sm:text-4xl font-normal tracking-tight">Hello, {user.displayName}</h1>
+        <p className="mt-1 text-sm text-muted">Signed in as {user.email}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {profile&&<Chip color="accent" variant="soft">{profile.role}</Chip>}
+        <SignOutButton/>
+      </div>
+    </header>
+
+    {!user.emailVerified&&<Alert status="warning">
+      <Alert.Indicator/>
+      <Alert.Content>
+        <Alert.Title>Verify your email</Alert.Title>
+        <Alert.Description>Email verification is required before creator features.</Alert.Description>
+      </Alert.Content>
+    </Alert>}
+
+    {user.emailVerified&&!profile&&<Card>
+      <Card.Header className="p-6 pb-2">
+        <Card.Title className="text-xl font-normal">Finish setting up your account</Card.Title>
+        <Card.Description>No guest saves will be uploaded automatically.</Card.Description>
       </Card.Header>
-      <Card.Content className="flex flex-col gap-4">
-        {!user.emailVerified&&<Alert status="warning">
+      <Card.Content className="p-6 pt-3">
+        <ActivateProfileButton onActivated={()=>void refresh()}/>
+      </Card.Content>
+    </Card>}
+
+    {user.emailVerified&&profile&&<Card>
+      <Card.Header className="p-6 pb-3 flex flex-row flex-wrap items-center justify-between gap-3 border-b border-separator">
+        <div>
+          <Card.Title className="text-xl font-normal">My Games</Card.Title>
+          <Card.Description>Only games owned by your verified account are listed.</Card.Description>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <V2ActionLink href="/manage/new" variant="primary" size="sm">Create a private game ↗</V2ActionLink>
+          {profile.role==='admin'&&<V2ActionLink href="/admin" variant="secondary" size="sm">Manage platform games</V2ActionLink>}
+        </div>
+      </Card.Header>
+      <Card.Content className="p-6 flex flex-col gap-4">
+        {error&&<Alert status="danger">
           <Alert.Indicator/>
           <Alert.Content>
-            <Alert.Title>Verify your email</Alert.Title>
-            <Alert.Description>Email verification is required before creator features.</Alert.Description>
+            <Alert.Title>Library unavailable</Alert.Title>
+            <Alert.Description>{error}</Alert.Description>
           </Alert.Content>
         </Alert>}
-        {user.emailVerified&&!profile&&<Card variant="secondary">
-          <Card.Header>
-            <Card.Title>Finish setting up your account</Card.Title>
-            <Card.Description>No guest saves will be uploaded automatically.</Card.Description>
-          </Card.Header>
-          <Card.Content>
-            <ActivateProfileButton onActivated={()=>void refresh()}/>
-          </Card.Content>
-        </Card>}
-        {user.emailVerified&&profile&&<Card variant="secondary">
-          <Card.Header>
-            <Card.Title>My Games</Card.Title>
-            <Card.Description>
-              Account role: {profile.role}. Only games owned by your verified account are listed.
-            </Card.Description>
-          </Card.Header>
-          <Card.Content className="flex flex-col gap-3">
-            <Link className="link" href="/manage/new">Create a private game</Link>
-            {profile.role==='admin'&&<Link className="link" href="/admin">Manage platform games</Link>}
-            {error&&<Alert status="danger">
-              <Alert.Indicator/>
-              <Alert.Content>
-                <Alert.Title>Library unavailable</Alert.Title>
-                <Alert.Description>{error}</Alert.Description>
-              </Alert.Content>
-            </Alert>}
-            {games.length===0?<p className="text-sm text-muted">No games have been created for this account yet.</p>:
-              <ul className="flex flex-col gap-2">
-                {games.map(game=><li key={game.id} className="flex flex-col gap-1 text-sm">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link href={`/games/${game.id}`} className="link font-semibold">{game.title}</Link>
-                    <Link href={`/manage/${game.id}`} className="link">Manage</Link>
-                    <span className="text-muted">{game.status} · {game.visibility}</span>
-                  </div>
-                  <p className="text-xs text-muted">
-                    {game.latestRevision
-                      ? `Revision ${game.latestRevision.revisionNumber}${game.latestRevision.releaseVersion
-                        ? ' · '+game.latestRevision.releaseVersion : ''} · ${game.latestRevision.status}
-                        · ${game.latestRevision.engineId} ${game.latestRevision.engineVersion}`
-                      : 'No uploaded revisions yet'}
-                  </p>
-                </li>)}
-              </ul>}
-            <p className="text-xs text-muted">
-              New games are private drafts; untrusted game previews are not enabled yet.
-            </p>
-          </Card.Content>
-        </Card>}
-        <SignOutButton/>
-      </Card.Content>
-      <Card.Footer className="flex flex-col items-start gap-2">
-        <p className="text-xs text-muted">
-          Local guest saves and offline cartridges are never silently imported or deleted.
+        {games.length===0?<p className="text-sm text-muted">No games have been created for this account yet.</p>:
+          <ul className="flex flex-col divide-y divide-border">
+            {games.map(game=><li key={game.id} className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <V2TextLink href={`/games/${game.id}`} className="font-semibold text-base">{game.title}</V2TextLink>
+                  <Chip variant="secondary">{game.status}</Chip>
+                  <Chip variant="soft" color={game.visibility==='public'?'success':'accent'}>{game.visibility}</Chip>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <V2ActionLink href={`/manage/${game.id}`} variant="secondary" size="sm">Manage</V2ActionLink>
+                  {game.sourceDraft&&<V2ActionLink href={`/manage/${game.id}/history`} variant="outline" size="sm">Source history</V2ActionLink>}
+                  {trustedPreviewEnabled && game.visibility==='private' && game.status==='draft' &&
+                    <V2ActionLink href={`/manage/${game.id}/preview`} variant="outline" size="sm">Preview demo</V2ActionLink>}
+                </div>
+              </div>
+              {game.sourceDraft && <p className="text-xs text-muted">
+                Saved <time dateTime={game.sourceDraft.savedAt}>
+                  {new Date(game.sourceDraft.savedAt).toLocaleString()}
+                </time> · {game.sourceDraft.validated ? 'Source validation passed' : 'Source not validated'}
+                {' · Private draft preview unavailable'}
+              </p>}
+              {trustedPreviewEnabled && game.visibility==='private' && game.status==='draft' &&
+                <p className="text-xs text-muted">Preview demo runs the built-in game.</p>}
+              <p className="font-mono text-xs text-muted">
+                {game.latestRevision
+                  ? `Revision ${game.latestRevision.revisionNumber}${game.latestRevision.releaseVersion
+                    ? ' · '+game.latestRevision.releaseVersion : ''} · ${game.latestRevision.status} · ${game.latestRevision.engineId} ${game.latestRevision.engineVersion}`
+                  : 'No cartridge revisions yet'}
+              </p>
+            </li>)}
+          </ul>}
+        <p className="text-xs text-muted pt-2 border-t border-separator">
+          New games are private drafts; untrusted game previews are not enabled yet.
         </p>
-        <Link className="link" href="/library">Continue playing</Link>
-      </Card.Footer>
-    </Card>
+      </Card.Content>
+    </Card>}
+
+    <footer className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs text-muted">
+      <span>Local guest saves and offline cartridges are never silently imported or deleted.</span>
+      <V2ActionLink href="/library" variant="secondary" size="sm">Continue playing ↗</V2ActionLink>
+    </footer>
   </main>;
 }

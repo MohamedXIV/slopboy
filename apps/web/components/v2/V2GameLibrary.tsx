@@ -2,13 +2,15 @@
 
 import {useEffect,useState} from 'react';
 import Link from 'next/link';
-import {Button} from '@heroui/react';
+import {Alert,Button,Card,Chip,Spinner} from '@heroui/react';
 import {listOfflineGames,type InstalledGame} from './offline-install';
 import {listLocalSaveGameIds} from './local-save-discovery';
 import LocalGameSaves from './LocalGameSaves';
+import CloudGameBackups from './CloudGameBackups';
 import {getBrowserHistory,formatActiveTime,type GameHistory} from './library-history';
 import V2CartridgeArt from './V2CartridgeArt';
 import {useV2Theme} from './V2AppShell';
+import {V2ActionLink,V2TextLink} from './V2RouteControls';
 import {listLocalSnapshots,saveLocalSnapshot,restoreLocalSnapshot,deleteLocalSnapshot,LOCAL_SNAPSHOT_SLOTS,
   type LocalSnapshot} from './local-save-slots';
 import OfflineInstallControl from './OfflineInstallControl';
@@ -16,7 +18,7 @@ import './v2-library.css';
 
 type PublicGame={gameId:string;title:string;genre:string;description:string;playable:boolean};
 type CatalogRow={id:string;title:string;genre:string;description:string|null};
-export default function V2GameLibrary(){
+export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled:boolean}){
   const [games,setGames]=useState<PublicGame[]>([]),[offline,setOffline]=useState<InstalledGame[]>([]);
   const [savedIds,setSavedIds]=useState<string[]>([]),[myGames,setMyGames]=useState<CatalogRow[]|null|undefined>(undefined);
   const [offlineState,setOfflineState]=useState('Checking installed games…');
@@ -92,40 +94,74 @@ export default function V2GameLibrary(){
   return <main className="v2-library" data-v2-theme={theme}>
     <div className="v2-library-inner">
       <div className="v2-library-intro">
-        <div><p className="v2-library-eyebrow">YOUR CARTRIDGE SHELF / FIRST COLLECTION</p>
-        <h1>Pick a world.<br/><em>Insert a cartridge.</em></h1>
-        <p>Discover reviewed public games. Your play history and game backups stay on this device.</p></div>
-        <div className="v2-cloud-state"><strong>Cloud saves</strong><span>Not connected</span>
-          <p>Account sync is planned with a small per-player quota. Nothing uploads without sign-in and your permission.</p>
-          <small>Proposed allowance: 10 MiB / account</small>
+        <div>
+          <p className="v2-library-eyebrow">YOUR CARTRIDGE SHELF / FIRST COLLECTION</p>
+          <h1>Pick a world.<br/><em>Insert a cartridge.</em></h1>
+          <p>Discover reviewed public games. Play history and local saves stay on this device.</p>
         </div>
+        <Card className="v2-cloud-state">
+          <Card.Content className="v2-cloud-state-body">
+            <div className="v2-cloud-state-head">
+              <strong>Cloud saves</strong>
+              <Chip variant="secondary" color={cloudBackupsEnabled?'accent':'default'}>
+                {cloudBackupsEnabled?'Manual backups':'Not connected'}
+              </Chip>
+            </div>
+            {cloudBackupsEnabled ? <>
+              <p>Legacy backup tools cover the original autosave slot. Manage named saves and cloud sync inside the game player.</p>
+              <small>10 MiB per account</small>
+            </> : <p>Local saves stay on this device and work offline.</p>}
+          </Card.Content>
+        </Card>
       </div>
+
+      {notice&&<Alert status="default" className="v2-library-notice-alert">
+        <Alert.Indicator/>
+        <Alert.Content>
+          <Alert.Description><span role="status">{notice}</span></Alert.Description>
+        </Alert.Content>
+      </Alert>}
+
       <section aria-labelledby="shelf-heading" className="v2-shelf">
-        <div className="v2-shelf-heading"><h2 id="shelf-heading">Available cartridges <span>{games.length} games</span></h2><span>Click any cartridge to insert &amp; play</span></div>
-        {catalogState&&<p role="status">{catalogState}</p>}
-        {!catalogState&&games.length===0&&<p>No public games are available yet.</p>}
+        <div className="v2-shelf-heading">
+          <h2 id="shelf-heading">Available cartridges <span>{games.length} games</span></h2>
+          <span>Click any cartridge to insert &amp; play</span>
+        </div>
+        {catalogState&&<div className="v2-library-state-row" role="status">
+          {catalogState.startsWith('Loading')&&<Spinner size="sm"/>}
+          <span>{catalogState}</span>
+        </div>}
+        {!catalogState&&games.length===0&&<p className="v2-library-muted">No public games are available yet.</p>}
         <div className="v2-cart-grid">{games.map((game,index)=>{
           const record=history[game.gameId];const active=record&&record.launches>0;
           return <article key={game.gameId} className="v2-library-game">
             <Link className="v2-cartridge-link" href={(game.playable?'/play/':'/games/')+game.gameId} aria-label={(game.playable?'Insert ':'View ')+game.title+' cartridge'}>
               <V2CartridgeArt id={game.gameId} title={game.title} emblem={'◆'} index={index}/>
             </Link>
-            <div className="v2-library-card-details"><div className="v2-library-title"><h3>{game.title}</h3><span>{game.genre}</span></div>
+            <div className="v2-library-card-details">
+              <div className="v2-library-title">
+                <h3>{game.title}</h3>
+                <Chip variant="secondary">{game.genre}</Chip>
+              </div>
               <p>{game.description}</p>
               <div className="v2-library-history">
                 <div><span>Played</span><strong>{active?formatActiveTime(record.activeMs):'Not yet'}</strong></div>
                 <div><span>Last played</span><strong>{active&&record.lastPlayedAt?new Date(record.lastPlayedAt).toLocaleDateString():'Never'}</strong></div>
-                <div><span>Main story</span><strong>Not tracked</strong></div>
+                <div><span>Progress</span><strong>In-game saves</strong></div>
               </div>
               <div className="v2-library-actions">
-                {game.playable?<><Link className="v2-library-play" href={'/play/'+game.gameId}>↧ Insert &amp; play</Link><OfflineInstallControl gameId={game.gameId} onChanged={()=>void refreshOffline()}/></>:<Link href={'/games/'+game.gameId}>Game details</Link>}
+                {game.playable?<>
+                  <V2ActionLink className="v2-library-play" variant="primary" size="sm" href={'/play/'+game.gameId}>Insert &amp; play <span aria-hidden="true">↗</span></V2ActionLink>
+                  <OfflineInstallControl gameId={game.gameId} onChanged={()=>void refreshOffline()}/>
+                </>:<V2ActionLink variant="secondary" size="sm" href={'/games/'+game.gameId}>Game details</V2ActionLink>}
                 <Button size="sm" variant="secondary" onPress={()=>void addGame(game.gameId)}>Add to My Library</Button>
                 <Button className="sb-control" size="sm" variant="secondary" onPress={()=>void expandSaves(game.gameId)}
                   aria-expanded={openSaves===game.gameId} aria-controls={'v2-save-'+game.gameId}>Local saves</Button>
               </div>
               {openSaves===game.gameId&&<div id={'v2-save-'+game.gameId} className="v2-local-saves">
                 <div className="v2-local-save-head"><strong>Offline backup slots</strong><span>{snapshots[game.gameId]?.length??0} / {LOCAL_SNAPSHOT_SLOTS}</span></div>
-                <p>These are local IndexedDB snapshots, not cloud saves. Clearing browser storage may erase them.</p>
+                <p>Legacy IndexedDB snapshots of the original autosave. Manage named saves inside the game player. Clearing browser storage may erase local saves.</p>
+                {cloudBackupsEnabled && game.playable && <CloudGameBackups gameId={game.gameId}/>}
                 <Button className="sb-control sb-control-primary" size="sm" variant="primary" isDisabled={pending===game.gameId}
                   onPress={()=>void withSlots(game.gameId,()=>saveLocalSnapshot(game.gameId),'Local snapshot saved.')}>
                   Back up current save
@@ -147,25 +183,37 @@ export default function V2GameLibrary(){
             </div>
           </article>;
         })}</div>
-        {cursor&&<Button variant="secondary" onPress={()=>void loadCatalog(cursor)}>Load more</Button>}
+        {cursor&&<div className="v2-library-more"><Button variant="secondary" onPress={()=>void loadCatalog(cursor)}>Load more</Button></div>}
       </section>
-      <section aria-labelledby="account-library"><h2 id="account-library">My Library</h2>
-        {libraryError&&<p role="status">{libraryError}</p>}
-        {myGames===undefined?(!libraryError&&<p>Loading your account library…</p>):
-          myGames===null?<p><Link href="/auth/sign-in">Sign in</Link> to view your account library.</p>:
-          myGames.length===0?<p>Your library is empty.</p>:<ul>{myGames.map(game=><li key={game.id}><Link href={'/games/'+game.id}>{game.title}</Link></li>)}</ul>}
-      </section>
-      <section aria-labelledby="device-library"><h2 id="device-library">Installed on this device</h2>
-        {offlineState&&<p role="status">{offlineState}</p>}
-        {!offlineState&&offline.length===0&&<p>No games are installed on this device.</p>}
-        <ul>{offline.map(item=><li key={item.gameId}>
-          <a href={'/play/'+item.gameId} data-testid={'installed-link-'+item.gameId}>{item.title}</a>
-          <LocalGameSaves gameId={item.gameId} showInstall={!games.some(game=>game.gameId===item.gameId&&game.playable)} onInstallChanged={()=>void refreshOffline()}/></li>)}</ul>
-        {saveState&&<p role="status">{saveState}</p>}
-        {savedIds.filter(id=>!offline.some(item=>item.gameId===id)&&!games.some(game=>game.gameId===id)).map(id=><div key={id}>
-          <p>Local save · {id}</p><LocalGameSaves gameId={id} onInstallChanged={()=>void refreshOffline()}/></div>)}
-      </section>
-      {notice&&<p role="status" className="v2-library-notice">{notice}</p>}
+
+      <div className="v2-library-secondary-grid">
+        <section aria-labelledby="account-library" className="v2-library-sub">
+          <div className="v2-shelf-heading"><h2 id="account-library">My Library</h2><span>Account collection</span></div>
+          {libraryError&&<p role="status" className="v2-library-muted">{libraryError}</p>}
+          {myGames===undefined?(!libraryError&&<div className="v2-library-state-row"><Spinner size="sm"/><span>Loading your account library…</span></div>):
+            myGames===null?<p className="v2-library-muted"><V2TextLink href="/auth/sign-in">Sign in</V2TextLink> to view your account library.</p>:
+            myGames.length===0?<p className="v2-library-muted">Your library is empty. Add any cartridge above to bookmark it here.</p>:
+            <ul className="v2-library-list">{myGames.map(game=><li key={game.id}>
+              <V2TextLink href={'/games/'+game.id}>{game.title}</V2TextLink>
+              <Chip variant="secondary">{game.genre}</Chip>
+            </li>)}</ul>}
+        </section>
+
+        <section aria-labelledby="device-library" className="v2-library-sub">
+          <div className="v2-shelf-heading"><h2 id="device-library">Installed on this device</h2><span>Offline cache</span></div>
+          {offlineState&&<p role="status" className="v2-library-muted">{offlineState}</p>}
+          {!offlineState&&offline.length===0&&<p className="v2-library-muted">No games are installed for offline play yet.</p>}
+          {offline.length>0&&<ul className="v2-library-list">{offline.map(item=><li key={item.gameId}>
+            <a href={'/play/'+item.gameId} className="v2-installed-link" data-testid={'installed-link-'+item.gameId}>{item.title}</a>
+            <LocalGameSaves gameId={item.gameId} showInstall={!games.some(game=>game.gameId===item.gameId&&game.playable)} onInstallChanged={()=>void refreshOffline()}/>
+          </li>)}</ul>}
+          {saveState&&<p role="status" className="v2-library-muted">{saveState}</p>}
+          {savedIds.filter(id=>!offline.some(item=>item.gameId===id)&&!games.some(game=>game.gameId===id)).map(id=><div key={id} className="v2-orphan-save">
+            <span>Local save · <code>{id}</code></span>
+            <LocalGameSaves gameId={id} onInstallChanged={()=>void refreshOffline()}/>
+          </div>)}
+        </section>
+      </div>
     </div>
   </main>;
 }

@@ -2,7 +2,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {openChromePage} from './chrome-cdp.ts';
-import {startNextTestServer,BROWSER_RUNTIME_FIXTURE} from './next-test-server.ts';
+import {startNextTestServer,BROWSER_RUNTIME_FIXTURE,MANUAL_SAVE_FIXTURE} from './next-test-server.ts';
 import {GAMES} from '../packages/catalog/src/index.ts';
 const STAR_GAME_ID=GAMES[1].gameId;
 
@@ -25,6 +25,7 @@ async function main(){
       await sleep(150);
     }
     if(!booted)throw Error('Canonical player runtime did not become ready');
+    if(await evalJs("!!document.querySelector('[data-testid=\"open-game-saves\"]')")===true)throw Error('No-save game exposed progress controls');
     const firstPath=String(await evalJs('location.pathname'));
     if(firstPath!=='/play/'+GAMES[0].gameId)throw Error('Legacy slug bookmark did not redirect to canonical game UUID: '+firstPath);
     const dimensions=String(await evalJs("document.querySelector('.v2-display canvas').width+'x'+document.querySelector('.v2-display canvas').height"));
@@ -299,6 +300,70 @@ async function main(){
     if(values[legacySave]!==gameProgress||values[oldBackup]!==backupValue||values[uuidBackup]!==backupValue
       ||migratedSave?.format!=='slopboy-save-v2'||migratedSave.gameId!==circuit.gameId||migratedSave.data!==gameProgress)
       throw Error('Guest autosave or backup was not copied exactly and non-destructively to UUID identity');
+    // Named slot acceptance on the actual browser and IndexedDB. Existing legacy bytes stay intact.
+    const waitSave=async(expression:string,message:string)=>{
+      for(let i=0;i<160;i++){try{if(await evalJs(expression)===true)return;}catch{}await sleep(80);}
+      throw Error(message);
+    };
+    await waitSave("!!document.querySelector('[data-testid=open-game-saves]')&&!document.querySelector('[data-testid=open-game-saves]').disabled",'Save manager trigger unavailable');
+    await evalJs("document.querySelector('[data-testid=open-game-saves]').click();true");
+    await waitSave("!!document.querySelector('[data-testid=new-playthrough]')",'Save manager did not list local slots');
+    await evalJs("document.querySelector('[data-testid=new-playthrough]').click();true");
+    await waitSave("!!document.querySelector('[data-testid=confirm-new-game]')",'New game confirmation missing');
+    await evalJs("document.querySelector('[data-testid=confirm-new-game]').click();true");
+    await waitSave("!document.querySelector('[data-testid=player-save-manager]')&&!!document.querySelector('.v2-led.on')",'New game did not boot');
+    await evalJs("document.querySelector('[data-testid=open-game-saves]').click();true");
+    await waitSave("!!document.querySelector('[data-testid=save-snapshot][data-kind=auto][data-active=true]')",'Autosave not acknowledged');
+    if(await evalJs("!!document.querySelector('[data-testid=playthrough]')||!!document.querySelector('[data-testid=save-technical-details]')")===true)throw Error('Internal save groups or technical metadata visible');
+    await evalJs("document.querySelector('[data-testid=save-snapshot][data-kind=auto][data-active=true] [data-testid=backup-autosave]').click();true");
+    await waitSave("!!document.querySelector('[data-testid=confirm-save-name]')",'Autosave backup editor missing');
+    await evalJs("document.querySelector('[data-testid=confirm-save-name]').click();true");
+    await waitSave("!!document.querySelector('[data-testid=save-snapshot][data-kind=backup]')",'Permanent backup missing from manual saves');
+    if(await evalJs("!!document.querySelector('[data-testid=save-snapshot][data-kind=auto]')")===true)throw Error('Autosave leaked into manual list');
+    await evalJs("document.querySelector('[data-testid=sort-saves]').click();true");
+    await waitSave("document.querySelector('[data-testid=sort-saves]')?.textContent==='Oldest first'",'Sort order did not change');
+    // Disabled real API must not block local play or falsely acknowledge a cloud write.
+    await waitSave("!!document.querySelector('[data-testid=refresh-cloud-saves]')",'Integrated cloud controls unavailable');
+    await evalJs("document.querySelector('[data-testid=refresh-cloud-saves]').click();true");
+    await waitSave("document.querySelector('[data-testid=cloud-save-notice]')?.textContent.includes('unavailable')===true",'Disabled cloud API did not fail closed');
+    // Mock only the HTTP boundary; export/import and IndexedDB remain real.
+    await evalJs(`(()=>{window.__originalCloudFetch=window.fetch;window.__cloudFixture=null;window.fetch=async(input,init)=>{
+      if(typeof input!=='string'||!input.includes('/cloud-snapshots'))return window.__originalCloudFetch(input,init);
+      const respond=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
+      const hash=async(raw)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))),b=>b.toString(16).padStart(2,'0')).join('');
+      if(init?.method==='POST'){
+        const raw=init.body,v=JSON.parse(raw),s=v.snapshot;
+        const row={id:crypto.randomUUID(),slotId:v.slotId,slotName:v.slotName,snapshotId:s.id,snapshotName:s.name,kind:s.kind,
+          revisionId:s.revisionId,releaseVersion:s.releaseVersion,schemaVersion:s.schemaVersion,hardwareId:v.hardwareId+'@'+v.hardwareVersion,
+          snapshotCreatedAt:s.createdAt,payloadBytes:s.bytes,payloadDigest:s.digest,bytes:new TextEncoder().encode(raw).byteLength,
+          digest:await hash(raw),storedAt:new Date().toISOString()};
+        window.__cloudFixture={raw,row};
+        return respond({snapshots:[row],usedBytes:row.bytes},201);
+      }
+      const f=window.__cloudFixture;
+      if(input.includes('?backupId='))return f?respond({snapshot:f.raw}):respond({error:'NOT_FOUND'},404);
+      return respond({snapshots:f?[f.row]:[],usedBytes:f?.row.bytes??0});
+    };return true;})()`);
+    await evalJs("document.querySelector('[data-testid=refresh-cloud-saves]').click();true");
+    await waitSave("!!document.querySelector('[data-testid=save-snapshot][data-kind=backup] [data-testid=upload-local-snapshot]')",'Inline cloud backup missing');
+    await evalJs("document.querySelector('[data-testid=save-snapshot][data-kind=backup] [data-testid=upload-local-snapshot]').click();true");
+    await waitSave("document.querySelector('[data-testid=cloud-save-notice]')?.textContent==='Cloud backup saved.'",'Cloud upload acknowledgement missing');
+    await waitSave("document.querySelector('[data-testid=save-snapshot][data-kind=backup] [data-testid=save-location]')?.textContent==='On this device + cloud'",'Exact cloud match not shown');
+    if(await evalJs("!!document.querySelector('[data-testid=cloud-snapshot]')")===true)throw Error('Matched cloud save duplicated');
+    await evalJs("document.querySelector('[data-testid=save-snapshot][data-kind=backup] [data-testid=save-options]').click();true");
+    await waitSave("!!document.querySelector('[data-testid=delete-save]:not(:disabled)')",'Local backup deletion unavailable');
+    await evalJs("document.querySelector('[data-testid=delete-save]').click();true");
+    await evalJs("document.querySelector('[data-testid=confirm-save-change]').click();true");
+    await waitSave("!!document.querySelector('[data-testid=cloud-snapshot]')&&!document.querySelector('[data-testid=save-snapshot][data-kind=backup]')",'Remote copy missing after local deletion');
+    await evalJs("document.querySelector('[data-testid=select-cloud-restore]').click();true");
+    await waitSave("!!document.querySelector('[data-testid=keep-both-cloud]')",'Explicit restore confirmation missing');
+    await evalJs("document.querySelector('[data-testid=keep-both-cloud]').click();true");
+    await waitSave("document.querySelector('[data-testid=cloud-save-notice]')?.textContent.includes('active save is unchanged')===true",'Cloud copy not confirmed');
+    await evalJs("window.fetch=window.__originalCloudFetch;document.querySelector('[data-testid=open-manual-saves]').click();true");
+    await waitSave("Array.from(document.querySelectorAll('[data-testid=save-snapshot][data-kind=fork]')).some(x=>x.textContent.includes('cloud copy')&&x.dataset.active==='false')",'Keep both changed active save or failed to persist copy');
+    await evalJs("document.querySelector('[data-testid=open-autosaves]').click();true");
+    await waitSave("!!document.querySelector('[data-testid=save-snapshot][data-kind=auto][data-active=true]')",'Active autosave was not retained');
+    await evalJs("Array.from(document.querySelectorAll('[data-testid=player-save-manager] button')).find(b=>b.textContent==='Resume').click();true");
     // Routing cutover: canonical app must not load the legacy layout.
     const navigate=async(path:string,expected:string,expression:string)=>{
       try{await evalJs('window.location.assign('+JSON.stringify(path)+');true');}catch{}
@@ -387,7 +452,75 @@ async function main(){
     const labIsolated=await evalJs("(()=>{const s=document.querySelector('.sb-v2-shell');return !s.classList.contains('sb-heroui-live')&&document.querySelectorAll('.sb-lab-frame.sb-lab-current').length>0&&document.querySelectorAll('.sb-lab-frame.sb-lab-proposed.sb-heroui-preview').length>0})()");
     if(labIsolated!==true)throw Error('Original vs approved Design Lab comparison regressed');
     await navigate('/library','/library',"document.querySelector('.sb-v2-shell.sb-heroui-live')&&document.querySelectorAll('.v2-library-game').length===4");
-    console.log('Canonical routes, offline guest continuity and approved HeroUI Lab smoke passed');
+    // Add a separate digest-verified fixture only to this disposable database.
+    // No production cartridge or curated immutable lock is changed.
+    if(!server.publishManualFixture)throw Error('Manual fixture setup unavailable');
+    await server.publishManualFixture();
+    const manualPath='/play/'+MANUAL_SAVE_FIXTURE.gameId;
+    await navigate(manualPath,manualPath,"!!document.querySelector('.v2-led.on')");
+    const pressA=async()=>{
+      await evalJs("window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyZ',bubbles:true}));true");
+      await sleep(120);
+      await evalJs("window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyZ',bubbles:true}));true");
+      await sleep(120);
+    };
+    const capture=async(count:number)=>{
+      await evalJs("document.querySelector('[data-testid=open-game-saves]').click();true");
+      await waitSave("!!document.querySelector('[data-testid=open-manual-saves]')",'Manual saves tab unavailable');
+      await evalJs("document.querySelector('[data-testid=open-manual-saves]').click();true");
+      await waitSave("!!document.querySelector('[data-testid=manual-save]')&&!document.querySelector('[data-testid=manual-save]').disabled",'Manual capture unavailable');
+      await evalJs("document.querySelector('[data-testid=manual-save]').click();true");
+      await waitSave("!!document.querySelector('[data-testid=confirm-save-name]')",'Manual name editor missing');
+      await evalJs("document.querySelector('[data-testid=confirm-save-name]').click();true");
+      await waitSave("document.querySelectorAll('[data-testid=save-snapshot][data-kind=manual]').length==="+count,'Manual capture was not persisted');
+      await evalJs("Array.from(document.querySelectorAll('[data-testid=player-save-manager] button')).find(b=>b.textContent==='Resume').click();true");
+    };
+    await pressA();await capture(1);
+    await pressA();await capture(2);
+    const readManual=async()=>{
+      await evalJs(`(()=>{window.__manualData=null;const req=indexedDB.open('slopboy-local-saves',1);
+        req.onsuccess=()=>{const db=req.result,tx=db.transaction('cartridges','readonly');
+          const get=tx.objectStore('cartridges').get('slopboy-save-slots-v1:slopboy-1000@0.1.0:${MANUAL_SAVE_FIXTURE.gameId}');
+          get.onsuccess=()=>{const r=JSON.parse(get.result);window.__manualData=JSON.stringify(r.slots.flatMap(s=>s.snapshots.map(x=>({kind:x.kind,data:x.data}))));};
+          tx.oncomplete=()=>db.close();
+        };})()`);
+      await waitSave("typeof window.__manualData==='string'",'Could not read actual IndexedDB manual captures');
+      return JSON.parse(String(await evalJs("window.__manualData"))) as {kind:string;data:string}[];
+    };
+    const first=await readManual();
+    if(JSON.stringify(first)!==JSON.stringify([{kind:'manual',data:'1'},{kind:'manual',data:'2'}]))
+      throw Error('Manual saves must capture live state rather than the previous save: '+JSON.stringify(first));
+    await pressA(); // unsaved state=3; reload must restore persisted state=2
+    await evalJs('window.location.reload();true');
+    await waitSave("!!document.querySelector('.v2-led.on')&&!!document.querySelector('[data-testid=open-game-saves]')",'Manual fixture did not reload');
+    await capture(3);
+    const restored=await readManual();
+    if(restored.length!==3||restored[2].kind!=='manual'||restored[2].data!=='2')
+      throw Error('Manual save did not restore after reload: '+JSON.stringify(restored));
+    await pressA(); // live state 3
+    await evalJs("document.querySelector('[data-testid=open-game-saves]').click();true");
+    await waitSave("!!document.querySelector('[data-testid=open-manual-saves]')",'Manual tab missing before overwrite');
+    await evalJs("document.querySelector('[data-testid=open-manual-saves]').click();true");
+    await waitSave("document.querySelectorAll('[data-testid=save-snapshot][data-kind=manual]').length===3",'Manual saves missing before overwrite');
+    await evalJs("document.querySelector('[data-testid=save-snapshot][data-kind=manual] [data-testid=save-options]').click();true");
+    await waitSave("!!document.querySelector('[data-testid=replace-save]')",'Overwrite action missing');
+    await evalJs("document.querySelector('[data-testid=replace-save]').click();true");
+    await waitSave("!!document.querySelector('[data-testid=confirm-save-change]')",'Overwrite confirmation missing');
+    await evalJs("document.querySelector('[data-testid=cancel-save-change]').click();true");
+    if(JSON.stringify(await readManual())!==JSON.stringify(restored))throw Error('Cancelled overwrite changed saved data');
+    await evalJs("document.querySelector('[data-testid=replace-save]').click();true");
+    await evalJs("document.querySelector('[data-testid=confirm-save-change]').click();true");
+    await waitSave("document.querySelector('[data-testid=player-save-manager] [role=status]')?.textContent==='Save overwritten.'",'Overwrite not acknowledged');
+    const overwritten=await readManual();
+    if(overwritten.length!==3||overwritten[2].data!=='3')throw Error('Overwrite must store fresh live state: '+JSON.stringify(overwritten));
+    await evalJs("document.querySelector('[data-testid=save-snapshot][data-kind=manual][data-active=false] [data-testid=save-options]').click();true");
+    await waitSave("!!document.querySelector('[data-testid=delete-save]:not(:disabled)')",'Delete action missing');
+    await evalJs("document.querySelector('[data-testid=delete-save]').click();true");
+    await evalJs("document.querySelector('[data-testid=confirm-save-change]').click();true");
+    await waitSave("document.querySelectorAll('[data-testid=save-snapshot][data-kind=manual]').length===2",'Delete did not remove exactly one local save');
+    const deleted=await readManual();
+    if(deleted.length!==2||deleted[1].data!=='3')throw Error('Delete affected current state: '+JSON.stringify(deleted));
+    console.log('Canonical routes, offline guest continuity, HeroUI and live manual save capture/restore/management smoke passed');
   }finally{
     browser?.close();
     await server.stop();

@@ -10,8 +10,10 @@
  */
 
 import ts from 'typescript';
+import {parseSaveCapabilities,type SaveCapabilities} from '../../runtime/src/save-capabilities.ts';
 import {
-  V2_DEVICE_1000,
+  getV2HardwareProfile,
+  listV2HardwareProfiles,
   type V2HardwareProfile,
   type V2Button,
 } from '../../hardware/src/v2.ts';
@@ -52,6 +54,8 @@ export interface CartridgeManifestV2 {
   readonly entrypoint: string;
   /** Save payload compatibility lane; unspecified preserves original schema-1 saves. */
   readonly saveSchemaVersion?: number;
+  /** Explicit declaration for future managed progress capture. Historical omission stays unknown. */
+  readonly saveCapabilities?: SaveCapabilities;
   readonly assets: readonly ManifestAssetDeclaration[];
   readonly controls?: readonly V2Button[];
   readonly achievements?: readonly ManifestAchievementDeclaration[];
@@ -65,10 +69,6 @@ export class ManifestError extends Error {
     this.code = code;
   }
 }
-
-const REGISTERED_HARDWARE: Readonly<Record<string, V2HardwareProfile>> = Object.freeze({
-  [V2_DEVICE_1000.id]: V2_DEVICE_1000,
-});
 
 const ENTRYPOINT_PATH = /^src\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.(?:ts|js|mjs)$/;
 const ASSET_PATH = /^assets\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.[a-zA-Z0-9]+$/;
@@ -101,7 +101,7 @@ export function validateManifestV2(value: unknown): {
   check(isRecord(value), 'SCHEMA', 'Cartridge manifest must be a JSON object');
   onlyKeys(value, [
     'schemaVersion', 'gameId', 'revisionId', 'title', 'deviceProfile',
-    'engine', 'entrypoint', 'saveSchemaVersion', 'assets', 'controls', 'achievements'
+    'engine', 'entrypoint', 'saveSchemaVersion', 'saveCapabilities', 'assets', 'controls', 'achievements'
   ], 'Cartridge manifest');
 
   // Schema version
@@ -125,8 +125,8 @@ export function validateManifestV2(value: unknown): {
 
   // Device profile
   check(typeof value.deviceProfile === 'string', 'DEVICE', 'deviceProfile must be a string');
-  const hardware = REGISTERED_HARDWARE[value.deviceProfile];
-  check(hardware, 'DEVICE', `Unknown deviceProfile "${value.deviceProfile}". Registered profiles: ${Object.keys(REGISTERED_HARDWARE).join(', ')}`);
+  const hardware = getV2HardwareProfile(value.deviceProfile);
+  check(hardware, 'DEVICE', `Unknown deviceProfile "${value.deviceProfile}". Registered profiles: ${listV2HardwareProfiles().map(profile => profile.id).join(', ')}`);
 
   // Engine specification
   check(isRecord(value.engine), 'SCHEMA', 'engine must be an object');
@@ -159,6 +159,14 @@ export function validateManifestV2(value: unknown): {
     check(typeof value.saveSchemaVersion==='number'&&Number.isSafeInteger(value.saveSchemaVersion)&&
       value.saveSchemaVersion>=1&&value.saveSchemaVersion<=9999,'SAVE_SCHEMA',
       'saveSchemaVersion must be an integer from 1 to 9999');
+  }
+
+  let saveCapabilities:SaveCapabilities|undefined;
+  if(value.saveCapabilities!==undefined){
+    try{saveCapabilities=parseSaveCapabilities(value.saveCapabilities);}
+    catch{throw new ManifestError('SAVE_CAPABILITIES','Invalid save capabilities or schema version');}
+    check(value.saveSchemaVersion===undefined||value.saveSchemaVersion===saveCapabilities.schemaVersion,
+      'SAVE_SCHEMA','Legacy saveSchemaVersion must agree with saveCapabilities');
   }
 
   // Assets
@@ -253,6 +261,7 @@ export function validateManifestV2(value: unknown): {
     },
     entrypoint: value.entrypoint,
     saveSchemaVersion: value.saveSchemaVersion as number | undefined,
+    ...(saveCapabilities===undefined?{}:{saveCapabilities}),
     assets: Object.freeze(validatedAssets),
     controls: controls ? Object.freeze(controls) : undefined,
     achievements: achievements ? Object.freeze(achievements) : undefined,

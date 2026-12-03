@@ -1,6 +1,6 @@
 'use client';
 
-import {useCallback,useEffect,useRef,useState,type CSSProperties,type PointerEvent as ReactPointerEvent} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState,type CSSProperties,type PointerEvent as ReactPointerEvent} from 'react';
 import Link from 'next/link';
 import {Button,Drawer} from '@heroui/react';
 import {trackBrowserLaunch,trackBrowserPlaytime} from './library-history';
@@ -14,12 +14,16 @@ import {V2_DEVICE_1000,V2_LCD_PALETTES,V2_SHELLS,type V2PaletteId,type V2ShellId
 import {loadBundledCartridge,type BrowserCartridge} from '@slopboy/runtime/cartridge-browser';
 import {SANDBOX_DOCUMENT} from '@slopboy/runtime/sandbox-document';
 import {rasterizeFrame,validateFrame} from '@slopboy/runtime/protocol';
-import {browserSaveDriver,createGameSaveService,validSave} from '@slopboy/runtime/save-store';
+import {browserSaveDriver,accountSaveDriver,createGameSaveService,validSave} from '@slopboy/runtime/save-store';
 import {RetroScreenRenderer} from './RetroScreenRenderer';
 import {DEFAULT_SCREEN_FX,SCREEN_FX_PRESETS,SCREEN_FX_PRESET_META,SCREEN_FX_LEVELS,SCREEN_FX_STORAGE_KEY,
   sanitizeScreenFx,isScreenFxActive,editScreenFx,countActiveScreenFx,
   type ScreenFxSettings,type ScreenRefresh} from './screen-fx-config';
 import OfflineInstallControl from './OfflineInstallControl';
+import {reviewedPixelSaveCapabilities,supportsAutosave,supportsManualSave,supportsProgressSave} from '@slopboy/runtime/save-capabilities';
+import {createSlotSaveStore,type SaveSession,type SlotListing} from '@slopboy/runtime/save-slots';
+import PlayerSaveManager,{type SaveManagerAction} from './PlayerSaveManager';
+import {useManagedSync,ManagedSyncControls} from './ManagedSyncControls';
 import './v2-player.css';
 
 const DEVICE=SLOPBOY_1000; // Explicit v1 compatibility adapter; not a new KAPLAY sandbox.
@@ -61,9 +65,34 @@ const CYCLE_BUTTONS:ReadonlyArray<{name:InputName;label:string;className:string}
 
 const PRESET_ORDER=['clean','lcd','phosphor'] as const;
 
-export default function V2DevicePlayer({game}:{game:PlayableGame}){
+export default function V2DevicePlayer({game,managedSyncAvailable=false,saveAccountId=null}:{game:PlayableGame;managedSyncAvailable?:boolean;saveAccountId?:string|null}){
+  const saveDriver=useMemo(()=>saveAccountId?accountSaveDriver(browserSaveDriver,saveAccountId):browserSaveDriver,[saveAccountId]);
   const [cartridge,setCartridge]=useState<BrowserCartridge|null>(null);
-  const [saved,setSaved]=useState<{epoch:number;value:string|null}|null>(null);
+  const [saved,setSaved]=useState<{epoch:number;value:string|null;session?:SaveSession}|null>(null);
+  const reviewedCapability=useMemo(()=>reviewedPixelSaveCapabilities(game.gameId,game.revisionId),[game.gameId,game.revisionId]);
+  // Only the already-authorized, digest-verified published bundle may opt in.
+  // Legacy slug URLs and undeclared historical revisions remain unchanged.
+  const capability=reviewedCapability??(game.cartridge.startsWith('/cartridges/by-sha256/')?cartridge?.manifest.saveCapabilities:undefined);
+  const manualSupported=supportsManualSave(capability);
+  const autoSupported=supportsAutosave(capability);
+  const legacyLane=reviewedCapability?.mode==='auto';
+  const slotStore=useMemo(()=>capability&&supportsProgressSave(capability)?createSlotSaveStore(saveDriver,{
+    gameId:game.gameId,revisionId:game.revisionId,releaseVersion:null,hardwareId:DEVICE.id,
+    hardwareVersion:DEVICE.version,capabilities:capability
+  }):null,[game.gameId,game.revisionId,capability,saveDriver]);
+  const sync=useManagedSync(managedSyncAvailable&&game.status==='published'&&supportsAutosave(reviewedCapability),game.gameId,DEVICE.id,DEVICE.version,slotStore,saveAccountId);
+  const pinnedSync=useManagedSync(managedSyncAvailable&&game.status==='published'&&supportsProgressSave(reviewedCapability),game.gameId,DEVICE.id,DEVICE.version,slotStore,saveAccountId,'pinned');
+  const [saveManagerOpen,setSaveManagerOpen]=useState(false);
+  const [saveListing,setSaveListing]=useState<SlotListing|null>(null);
+  const [legacyAvailable,setLegacyAvailable]=useState(false);
+  const [saveNotice,setSaveNotice]=useState('');
+  const [saveBusy,setSaveBusy]=useState(false);
+  const savePaused=useRef(false);
+  const saveActionBusy=useRef(false);
+  const saveWriteFailed=useRef(false);
+  const preparedBoot=useRef<{epoch:number;value:string|null;session?:SaveSession}|null>(null);
+  const pendingFlush=useRef<{id:string;resolve:()=>void;reject:(error:Error)=>void;timer:number}|null>(null);
+  const pendingCapture=useRef<{id:string;resolve:(data:string)=>void;reject:(error:Error)=>void;timer:number}|null>(null);
   const [epoch,setEpoch]=useState(0);
   const [status,setStatus]=useState<Status>('loading');
   const [reason,setReason]=useState('');
@@ -207,12 +236,30 @@ export default function V2DevicePlayer({game}:{game:PlayableGame}){
     if(!cartridge)return;
     let active=true;
     setSaved(null);
-    const store=createGameSaveService(browserSaveDriver,DEVICE,gameSaveIdentity(game));
-    writeChain.current.then(()=>store.read()).catch(()=>null).then(value=>{
-      if(active)setSaved({epoch,value});
-    });
+    const legacy=createGameSaveService(saveDriver,DEVICE,gameSaveIdentity(game));
+    const start=writeChain.current.then(async()=>{
+      if(!active)return;
+      if(preparedBoot.current?.epoch===epoch){setSaved(preparedBoot.current);return;}
+      if(capability?.mode==='none'){setSaved({epoch,value:null});return;}
+      if(!slotStore){const value=await legacy.read().catch(()=>null);if(active)setSaved({epoch,value});return;}
+      const value=legacyLane?await legacy.read():null,listing=await slotStore.list();
+      if(!active)return;
+      setLegacyAvailable(value!==null);
+      let selected=listing.selectedSlotId;
+      // Preserve historical behavior for existing saves; fresh games use named slots.
+      if(!selected&&value===null&&listing.slots.length===0)selected=await slotStore.create('Playthrough 1');
+      if(!active)return;
+      if(!selected&&value===null&&listing.slots.length>0){
+        setSaveListing(listing);
+        throw Error('Select a saved playthrough before starting.');
+      }
+      const opened=selected?await slotStore.open(selected):null;
+      const refreshed=await slotStore.list();
+      if(active){setSaveListing(refreshed);setSaved({epoch,value:opened?opened.data:value,...(opened?{session:opened.session}:{})});}
+    }).catch(()=>{if(active){setSaveNotice('Local saves could not be opened. Your existing data has not been replaced.');updateStatus('error','Local save unavailable');}});
+    writeChain.current=start;
     return()=>{active=false;};
-  },[cartridge,epoch,game.gameId]);
+  },[cartridge,epoch,game,capability,slotStore,updateStatus,legacyLane]);
 
   useEffect(()=>{
     if(!cartridge||!saved||saved.epoch!==epoch)return;
@@ -225,7 +272,7 @@ export default function V2DevicePlayer({game}:{game:PlayableGame}){
       const msg=event.data;
       if(!msg||msg.scope!=='slopboy-v1')return;
       if(msg.type==='boot'){
-        post('load',{code:cartridge.code,width:DEVICE.display.width,height:DEVICE.display.height,shades:DEVICE.display.indexedColors,save:saved.value});
+        post('load',{code:cartridge.code,width:DEVICE.display.width,height:DEVICE.display.height,shades:DEVICE.display.indexedColors,save:saved.value,manualCapture:manualSupported});
         return;
       }
       if(msg.key!==sessionKey.current)return;
@@ -235,7 +282,9 @@ export default function V2DevicePlayer({game}:{game:PlayableGame}){
         bootTimer.current=window.setTimeout(()=>setBootComplete(true),1100);
         return;
       }
-      if(msg.type==='error'){ready.current=false;updateStatus('error',String(msg.reason||'Game stopped').slice(0,120));return;}
+      if(msg.type==='error'){ready.current=false;
+        const capture=pendingCapture.current;if(capture){clearTimeout(capture.timer);pendingCapture.current=null;capture.reject(Error('Game stopped during capture'));}
+        updateStatus('error',String(msg.reason||'Game stopped').slice(0,120));return;}
       if(msg.type==='frame'&&ready.current){
         const pixels:unknown=msg.pixels;
         if(!validateFrame(pixels,DEVICE.display.width,DEVICE.display.height,DEVICE.display.indexedColors)){
@@ -244,21 +293,49 @@ export default function V2DevicePlayer({game}:{game:PlayableGame}){
         lastImage.current=Uint8Array.from(pixels);
         draw(pixels,currentPalette.current);
       }
+      if(msg.type==='save-flushed'){
+        const waiting=pendingFlush.current;
+        if(waiting&&msg.requestId===waiting.id){
+          clearTimeout(waiting.timer);pendingFlush.current=null;waiting.resolve();
+        }
+        return;
+      }
+      if(msg.type==='save-captured'||msg.type==='capture-failed'){
+        const waiting=pendingCapture.current;
+        if(!manualSupported||!waiting||msg.requestId!==waiting.id)return;
+        clearTimeout(waiting.timer);pendingCapture.current=null;
+        if(msg.type==='save-captured'&&typeof msg.value==='string'&&validSave(msg.value,DEVICE)&&!msg.value.includes('\0'))waiting.resolve(msg.value);
+        else waiting.reject(Error('Manual capture failed'));
+        return;
+      }
       if(msg.type==='save'&&ready.current){
+        if(capability?.mode==='none'||capability?.mode==='manual')return;
         if(!validSave(msg.value,DEVICE)){ready.current=false;post('stop');updateStatus('error','Invalid save request');return;}
         const now=Date.now();
-        if(now-lastSave.current<250)return;
+        if(!slotStore&&now-lastSave.current<250)return;
         lastSave.current=now;
         const value=msg.value as string|null;
-        const store=createGameSaveService(browserSaveDriver,DEVICE,gameSaveIdentity(game));
-        writeChain.current=writeChain.current.catch(()=>{}).then(()=>store.write(value)).catch(err=>console.warn('V2 local save error',err));
+        const store=createGameSaveService(saveDriver,DEVICE,gameSaveIdentity(game));
+        const bound=saved.session;
+        writeChain.current=writeChain.current.then(async()=>{
+          if(slotStore&&bound){
+            // Reviewed Circuit Slide never calls erase. Do not silently erase snapshots.
+            if(value===null)throw Error('Named autosave cannot be erased by a game');
+            await slotStore.autosave(bound,value);
+            setSaveListing(await slotStore.list());
+          }else{
+            await store.write(value);
+            if(slotStore)setLegacyAvailable(value!==null);
+          }
+          saveWriteFailed.current=false;
+        }).catch(()=>{saveWriteFailed.current=true;setSaveNotice('Autosave failed. Progress has not been saved; retry before changing saves.');});
       }
     };
     window.addEventListener('message',onMessage);
     let animation=0;
     const tick=(now:number)=>{
       animation=requestAnimationFrame(tick);
-      if(!ready.current||statusRef.current!=='running'||now-lastTick.current<1000/PRESENTATION_TICK_TARGET)return;
+      if(!ready.current||savePaused.current||statusRef.current!=='running'||now-lastTick.current<1000/PRESENTATION_TICK_TARGET)return;
       const dt=lastTick.current?Math.min((now-lastTick.current)/1000,0.05):1/60;
       lastTick.current=now;
       const pad=gamepadButtons();
@@ -273,10 +350,12 @@ export default function V2DevicePlayer({game}:{game:PlayableGame}){
       cancelAnimationFrame(animation);
       if(bootTimer.current)clearTimeout(bootTimer.current);
       window.removeEventListener('message',onMessage);
+      const waiting=pendingFlush.current;if(waiting){clearTimeout(waiting.timer);pendingFlush.current=null;waiting.reject(Error('Game stopped'));}
+      const capture=pendingCapture.current;if(capture){clearTimeout(capture.timer);pendingCapture.current=null;capture.reject(Error('Game stopped'));}
       ready.current=false;
       post('stop');
     };
-  },[cartridge,saved,epoch,post,draw,updateStatus,game.gameId]);
+  },[cartridge,saved,epoch,post,draw,updateStatus,game,capability,slotStore,manualSupported]);
 
   const syncKeys=useCallback(()=>{
     setKeyHeld([...physical.current]);
@@ -292,13 +371,13 @@ export default function V2DevicePlayer({game}:{game:PlayableGame}){
   },[syncKeys]);
   useEffect(()=>{
     const down=(event:KeyboardEvent)=>{
-      if(libraryOpen||mobileSettingsOpen||event.altKey||event.ctrlKey||event.metaKey||isTextTarget(event.target))return;
+      if(savePaused.current||libraryOpen||mobileSettingsOpen||event.altKey||event.ctrlKey||event.metaKey||isTextTarget(event.target))return;
       const name=KEY_MAP[event.code];
       if(!name)return;
       event.preventDefault();press(name);
     };
     const up=(event:KeyboardEvent)=>{
-      if(libraryOpen||mobileSettingsOpen)return;
+      if(savePaused.current||libraryOpen||mobileSettingsOpen)return;
       const name=KEY_MAP[event.code];
       if(!name)return;
       event.preventDefault();release(name);
@@ -314,6 +393,7 @@ export default function V2DevicePlayer({game}:{game:PlayableGame}){
   },[]);
 
   const pointerDown=(name:InputName)=>(event:ReactPointerEvent<HTMLButtonElement>)=>{
+    if(savePaused.current)return;
     event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);
     pointerButtons.current.set(event.pointerId,name);press(name);
   };
@@ -329,9 +409,103 @@ export default function V2DevicePlayer({game}:{game:PlayableGame}){
       aria-label={label} aria-pressed={active} onPointerDown={pointerDown(name)}
       onPointerUp={pointerUp} onPointerCancel={pointerUp} onLostPointerCapture={pointerUp}>{name}</button>;
   };
-  const restart=()=>{
-    post('stop');ready.current=false;physical.current.clear();pointerButtons.current.clear();pressed.current.clear();
-    syncKeys();setBootComplete(false);updateStatus('booting');setEpoch(n=>n+1);
+  const clearGameInput=()=>{physical.current.clear();pointerButtons.current.clear();pressed.current.clear();gamepadPrevious.current.clear();syncKeys();};
+  const flushSaves=async()=>{
+    if(ready.current){
+      if(pendingFlush.current)throw Error('Save flush already pending');
+      await new Promise<void>((resolve,reject)=>{
+        const id=crypto.randomUUID();
+        const timer=window.setTimeout(()=>{pendingFlush.current=null;reject(Error('Save flush timed out'));},2500);
+        pendingFlush.current={id,timer,resolve,reject};post('flush-save',{requestId:id});
+      });
+    }
+    await writeChain.current;
+    if(saveWriteFailed.current)throw Error('Previous autosave failed');
+  };
+  const captureLiveSave=async():Promise<string>=>{
+    if(!manualSupported||!ready.current||!savePaused.current||!saved?.session||pendingCapture.current)
+      throw Error('Manual save unavailable');
+    return new Promise<string>((resolve,reject)=>{
+      const id=crypto.randomUUID();
+      const timer=window.setTimeout(()=>{pendingCapture.current=null;reject(Error('Manual capture timed out'));},2500);
+      pendingCapture.current={id,timer,resolve,reject};post('capture-save',{requestId:id});
+    });
+  };
+  const restartWith=(next?:{value:string|null;session?:SaveSession})=>{
+    post('stop');ready.current=false;clearGameInput();
+    const nextEpoch=epoch+1;
+    preparedBoot.current=next?{...next,epoch:nextEpoch}:null;
+    setBootComplete(false);updateStatus('booting');setEpoch(nextEpoch);
+  };
+  const closeSaveManager=()=>{if(saveActionBusy.current)return;savePaused.current=false;lastTick.current=0;setSaveManagerOpen(false);};
+  const showSaveManager=()=>{
+    if(!slotStore||saveActionBusy.current)return;
+    savePaused.current=true;clearGameInput();setSaveManagerOpen(true);
+    void slotStore.list().then(setSaveListing).catch(()=>setSaveNotice('Could not read local saves.'));
+  };
+  const saveAction=async(action:SaveManagerAction):Promise<boolean>=>{
+    if(!slotStore||saveActionBusy.current)return false;
+    saveActionBusy.current=true;setSaveBusy(true);setSaveNotice('');
+    try{
+      await flushSaves();
+      let target:string|undefined;
+      switch(action.kind){
+        case 'create':target=await slotStore.create(action.name);break;
+        case 'load-snapshot':{
+          const opened=await slotStore.openSnapshot(action.slotId,action.snapshotId);
+          restartWith({value:opened.data,session:opened.session});savePaused.current=false;setSaveManagerOpen(false);break;
+        }
+        case 'rename-slot':await slotStore.renameSlot(action.slotId,action.name);break;
+        case 'rename-snapshot':await slotStore.renameSnapshot(action.slotId,action.snapshotId,action.name);break;
+        case 'manual':{
+          if(!saved?.session||!manualSupported)throw Error('Manual save unsupported');
+          const value=await captureLiveSave();
+          await slotStore.manualSave(saved.session,action.name,value);break;
+        }
+        case 'replace-manual':{
+          if(!saved?.session||!manualSupported)throw Error('Manual save unsupported');
+          const value=await captureLiveSave();
+          await slotStore.replaceManualSave(saved.session,action.target,value);break;
+        }
+        case 'delete-permanent':await slotStore.deletePermanentSave(action.target);break;
+        case 'backup-snapshot':await slotStore.backupSnapshot(action.slotId,action.snapshotId,action.name);break;
+        case 'legacy':{
+          const value=await createGameSaveService(saveDriver,DEVICE,gameSaveIdentity(game)).read();
+          if(value===null)throw Error('Legacy save unavailable');
+          if(saved?.session)await slotStore.close(saved.session);
+          restartWith({value});savePaused.current=false;setSaveManagerOpen(false);break;
+        }
+      }
+      if(target){
+        const opened=await slotStore.open(target);
+        restartWith({value:opened.data,session:opened.session});savePaused.current=false;setSaveManagerOpen(false);
+      }
+      setSaveListing(await slotStore.list());
+      setSaveNotice(action.kind==='manual'?'Game saved.':action.kind==='replace-manual'?'Save overwritten.':action.kind==='delete-permanent'?'Save deleted from this device.':action.kind==='backup-snapshot'?'Backup saved.':action.kind==='rename-slot'||action.kind==='rename-snapshot'?'Name updated.':'');return true;
+    }catch(error){
+      const code=error instanceof Error?error.message:'';
+      setSaveNotice(code==='ACTIVE_SAVE_PROTECTED'?'Load another save before deleting this one.':code==='SAVE_SNAPSHOT_CHANGED'||code==='SAVE_SNAPSHOT_NOT_FOUND'?'This save changed. Reopen Saves and try again.':'Save action could not complete. Existing saves were retained.');return false;
+    }
+    finally{saveActionBusy.current=false;setSaveBusy(false);}
+  };
+  const withCloudLock=async(work:()=>Promise<void>)=>{
+    if(!slotStore||saveActionBusy.current)throw Error('SAVE_BUSY');
+    saveActionBusy.current=true;setSaveBusy(true);
+    try{await work();}finally{saveActionBusy.current=false;setSaveBusy(false);}
+  };
+  const restart=async()=>{
+    if(saveActionBusy.current)return;
+    if(!slotStore){restartWith();return;}
+    saveActionBusy.current=true;savePaused.current=true;setSaveBusy(true);clearGameInput();
+    try{
+      await flushSaves();
+      if(saved?.session){
+        const opened=await slotStore.open(saved.session.slotId);
+        restartWith({value:opened.data,session:opened.session});
+      }else restartWith();
+      setSaveNotice('');
+    }catch{setSaveNotice('Restart cancelled because progress could not be confirmed saved.');}
+    finally{saveActionBusy.current=false;savePaused.current=false;setSaveBusy(false);}
   };
   const fullscreenClick=async()=>{
     try{
@@ -593,11 +767,11 @@ export default function V2DevicePlayer({game}:{game:PlayableGame}){
             </div>
             <div>
               <span>SAVE</span>
-              <strong>Local · legacy adapter</strong>
+              <strong>{capability?.mode==='none'?'Not supported':manualSupported&&autoSupported?'Local · manual + auto':manualSupported?'Local · manual':slotStore?'Local · autosave':'Legacy adapter'}</strong>
             </div>
           </div>
           <p className="v2-security">
-            Reviewed cartridge with isolated execution. Local saves work offline; cloud sync requires a future authenticated service.
+            Reviewed cartridge with isolated execution. Local saves work offline. Cloud backups are optional for supported games.
           </p>
         </aside>
   );
@@ -617,6 +791,7 @@ export default function V2DevicePlayer({game}:{game:PlayableGame}){
             }}>
             ↧ Change cartridge
           </Button>
+          {slotStore&&<Button size="sm" variant="secondary" isDisabled={saveBusy||(!saved&&!saveListing)} data-testid="open-game-saves" onPress={showSaveManager}>Saves</Button>}
           <Link href="/library" className="v2-full-library-link">Full library</Link>
           <OfflineInstallControl gameId={game.gameId}/>
           <Button size="sm" variant="secondary" className="sb-control v2-mobile-settings"
@@ -810,6 +985,23 @@ export default function V2DevicePlayer({game}:{game:PlayableGame}){
               </div>
             )}
 
+            {fullscreen&&slotStore&&!saveManagerOpen&&<Button className="v2-fullscreen-saves" size="sm" variant="secondary" isDisabled={saveBusy||!saved} onPress={showSaveManager}>Saves</Button>}
+            {saveManagerOpen&&slotStore&&<PlayerSaveManager key={game.gameId+':'+game.revisionId} listing={saveListing} currentSlotId={saved?.session?.slotId??null}
+              legacyAvailable={legacyAvailable} schema={capability?.schemaVersion??1} busy={saveBusy} notice={saveNotice}
+              autoSupported={autoSupported} manualSupported={manualSupported} manualReady={status==='running'&&Boolean(saved?.session)}
+              onAction={saveAction} onClose={closeSaveManager} managedDeviceId={sync?.deviceId} syncControls={<>{sync&&<ManagedSyncControls state={sync}/>}{pinnedSync&&<ManagedSyncControls state={pinnedSync}/>}</>}
+              cloud={game.status==='published'&&supportsProgressSave(reviewedCapability)&&(!managedSyncAvailable||saveAccountId)?{
+                identity:{gameId:game.gameId,hardwareId:DEVICE.id,hardwareVersion:DEVICE.version},expectedAccount:saveAccountId??undefined,withLock:withCloudLock,
+                exportSnapshot:async(slotId,snapshotId)=>{await flushSaves();return slotStore.exportCloudSnapshot(slotId,snapshotId);},
+                importSnapshot:async(raw,name,activate,signal)=>{
+                  if(activate)await flushSaves();signal.throwIfAborted();
+                  const target=await slotStore.importCloudCopy(raw,name);
+                  setSaveListing(await slotStore.list());
+                  if(activate){signal.throwIfAborted();const opened=await slotStore.open(target);
+                    restartWith({value:opened.data,session:opened.session});savePaused.current=false;setSaveManagerOpen(false);
+                    setSaveNotice('Cloud backup restored.');}
+                },
+              }:undefined}/>}
             {status !== 'running' && (
               <div className="v2-status" role="status">
                 {status === 'error'
@@ -822,6 +1014,11 @@ export default function V2DevicePlayer({game}:{game:PlayableGame}){
             )}
           </div>
 
+          {slotStore&&<div className="v2-save-current" role="status">
+            <strong>{saved?.session?autoSupported?'Autosave enabled':'Manual saves':legacyAvailable?'Original save':'Preparing save…'}</strong>
+            {saveAccountId&&<span> · Account-local saves</span>}
+            {saveNotice&&<span> · {saveNotice}</span>}
+          </div>}
           <div className="v2-controlbar">
             <button
               type="button"
@@ -833,7 +1030,7 @@ export default function V2DevicePlayer({game}:{game:PlayableGame}){
             <button type="button" className={fullscreen ? 'is-active' : ''} onClick={fullscreenClick}>
               {fullscreen ? '↙ Exit fullscreen' : '⛶ Fullscreen'}
             </button>
-            <button type="button" onClick={restart}>
+            <button type="button" disabled={saveBusy||saveManagerOpen} onClick={()=>void restart()}>
               ↻ Restart
             </button>
           </div>

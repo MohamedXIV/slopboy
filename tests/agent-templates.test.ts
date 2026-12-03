@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { describeDeviceOutput } from '../packages/cartridge/src/agent-templates.ts';
+import { V2_DEVICE_1000 } from '../packages/hardware/src/v2.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -291,4 +293,14 @@ test('getAgentCodingInstructions provides concise instructions with hardware and
   assert.ok(instructions.includes('NO DOM access'));
   assert.ok(instructions.includes('NO Network access'));
   assert.ok(instructions.includes('Persistence'));
+});
+
+
+test('device output derives dimensions, palette and reduced aspect ratio from a synthetic profile', () => {
+  const fixture = {...V2_DEVICE_1000, id: 'test-only-wide', display: {width: 320, height: 180, indexedColors: 16}};
+  assert.deepEqual(describeDeviceOutput(fixture), {width: 320, height: 180, colors: 16, aspectRatio: '16:9'});
+  assert.throws(() => listSupportedEngines({deviceProfile: fixture.id}), /Unknown deviceProfile/);
+  assert.throws(() => getEngineCapabilities({engineId: 'kaplay', deviceProfile: fixture.id}), /Unknown deviceProfile/);
+  assert.throws(() => getGameTemplate({engineId: 'kaplay', deviceProfile: fixture.id}), /Unknown deviceProfile/);
+  assert.throws(() => getAgentCodingInstructions('kaplay', fixture.id), /Unknown deviceProfile/);
 });
