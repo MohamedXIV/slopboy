@@ -424,6 +424,60 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
     `});
     assert.equal(afterLibraryRemoval.stdout.trim(),'0','Removing library membership cascades device install mirrors only');
 
+    // Exercise the actual PostgreSQL authorization boundary. All rows are
+    // disposable and rolled back before the normal migration rollback test.
+    await executePsql(config,{sql:`
+      BEGIN;
+      DO $
+      DECLARE actor uuid:=gen_random_uuid(); stranger uuid:=gen_random_uuid();
+        request uuid:=gen_random_uuid(); grant_key uuid:=gen_random_uuid();
+        game_key uuid:=gen_random_uuid(); revision_key uuid:=gen_random_uuid(); submission_key uuid:=gen_random_uuid();
+        issuer text:='https://issuer.example/auth'; client text:='client-fixture';
+        resource text:='https://dev.example/api/mcp/dev'; expiry timestamptz:=clock_timestamp()+interval '5 minutes';
+        result text; denied_request uuid:=gen_random_uuid(); expired_request uuid:=gen_random_uuid();
+      BEGIN
+        INSERT INTO public.users(id,display_name) VALUES(actor,'Grant tester'),(stranger,'Other tester');
+        SELECT outcome INTO result FROM public.save_delegated_mcp_draft(grant_key,actor,issuer,client,resource,expiry,
+          game_key,revision_key,submission_key,repeat('a',64),'{"title":"MCP fixture","genre":"Other"}','{}','typescript','export default function setup() {}');
+        IF result IS DISTINCT FROM 'forbidden' THEN RAISE EXCEPTION 'Ungrantable write'; END IF;
+        IF public.request_mcp_create_permission(request,actor,issuer,client,resource,expiry)<>'pending'
+          THEN RAISE EXCEPTION 'Request failed'; END IF;
+        IF public.decide_mcp_create_permission(request,stranger,true,grant_key)<>'not_found'
+          THEN RAISE EXCEPTION 'Cross-account consent'; END IF;
+        IF EXISTS(SELECT 1 FROM public.mcp_create_grants g WHERE g.account_id=actor)
+          THEN RAISE EXCEPTION 'Request self-approved'; END IF;
+        IF public.decide_mcp_create_permission(request,actor,true,grant_key)<>'approved'
+          THEN RAISE EXCEPTION 'Approval failed'; END IF;
+        IF public.decide_mcp_create_permission(request,actor,true,gen_random_uuid())<>'not_found'
+          THEN RAISE EXCEPTION 'Consent replay'; END IF;
+        SELECT outcome INTO result FROM public.save_delegated_mcp_draft(grant_key,actor,issuer,'wrong-client',resource,expiry,
+          game_key,revision_key,submission_key,repeat('a',64),'{"title":"MCP fixture","genre":"Other"}','{}','typescript','export default function setup() {}');
+        IF result IS DISTINCT FROM 'forbidden' THEN RAISE EXCEPTION 'Wrong client accepted'; END IF;
+        SELECT outcome INTO result FROM public.save_delegated_mcp_draft(grant_key,actor,issuer,client,resource,expiry,
+          game_key,revision_key,submission_key,repeat('a',64),'{"title":"MCP fixture","genre":"Other"}','{}','typescript','export default function setup() {}');
+        IF result IS DISTINCT FROM 'stored' THEN RAISE EXCEPTION 'Authorized write failed: %',result; END IF;
+        IF NOT EXISTS(SELECT 1 FROM public.games g WHERE g.id=game_key AND g.owner_id=actor AND g.visibility='private' AND g.status='draft')
+          THEN RAISE EXCEPTION 'Invalid game owner or visibility'; END IF;
+        SELECT outcome INTO result FROM public.save_delegated_mcp_draft(grant_key,actor,issuer,client,resource,expiry,
+          gen_random_uuid(),gen_random_uuid(),submission_key,repeat('a',64),'{"title":"MCP fixture","genre":"Other"}','{}','typescript','export default function setup() {}');
+        IF result IS DISTINCT FROM 'replayed' THEN RAISE EXCEPTION 'Idempotency failed'; END IF;
+        IF public.revoke_mcp_create_permission(grant_key,stranger)<>'not_found' THEN RAISE EXCEPTION 'Cross-account revoke'; END IF;
+        IF public.revoke_mcp_create_permission(grant_key,actor)<>'revoked' THEN RAISE EXCEPTION 'Revoke failed'; END IF;
+        SELECT outcome INTO result FROM public.save_delegated_mcp_draft(grant_key,actor,issuer,client,resource,expiry,
+          gen_random_uuid(),gen_random_uuid(),submission_key,repeat('a',64),'{"title":"MCP fixture","genre":"Other"}','{}','typescript','export default function setup() {}');
+        IF result IS DISTINCT FROM 'forbidden' THEN RAISE EXCEPTION 'Revoked replay accepted'; END IF;
+        IF public.request_mcp_create_permission(denied_request,actor,issuer,client,resource,expiry)<>'pending'
+          OR public.decide_mcp_create_permission(denied_request,actor,false,NULL)<>'denied'
+          THEN RAISE EXCEPTION 'Denial failed'; END IF;
+        IF public.decide_mcp_create_permission(denied_request,actor,true,gen_random_uuid())<>'not_found'
+          THEN RAISE EXCEPTION 'Denied request replay'; END IF;
+        IF public.request_mcp_create_permission(expired_request,actor,issuer,client,resource,clock_timestamp()-interval '1 second')<>'forbidden'
+          THEN RAISE EXCEPTION 'Expired token accepted'; END IF;
+        IF (SELECT count(*) FROM public.games g WHERE g.owner_id=actor)<>1 THEN RAISE EXCEPTION 'Duplicate game'; END IF;
+      END $;
+      ROLLBACK;
+    `});
+
     // 8. Test Rollback DOWN:
 
     // 8a. Roll back additive migration 3 first (fixtures only).
