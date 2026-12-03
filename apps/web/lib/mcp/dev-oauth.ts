@@ -1,6 +1,9 @@
 import { createMcpAuth, type McpAuth } from '@neon/oauth/mcp';
 import { createMetadataHandlers, withMcpAuth } from '@neon/oauth/mcp/next';
-import { handleMcpHttpRequest } from '@slopboy/mcp';
+import { handleMcpHttpRequest, MCP_TOOLS, processVerifiedDraftCall } from '@slopboy/mcp';
+import { delegationOrigin } from '../../server/mcp-delegation-contract.ts';
+import { createDevDelegation, type DevDelegation } from '../../server/mcp-delegation-bridge.ts';
+import { verifiedDelegationIdentity } from '../../server/mcp-delegation-identity.ts';
 import { readBoundedBytes } from '../../server/bounded-json.ts';
 
 const scope = 'openid';
@@ -38,7 +41,20 @@ export function readDevOAuthConfig(env: NodeJS.ProcessEnv) {
   };
 }
 
-export function createDevMcpHandlers(auth: McpAuth) {
+const permissionTool={
+  name:'request_game_creation_permission',
+  description:'Request human approval to create private game drafts. This does not grant access. Ask the user to open the returned Slopboy dashboard and approve before trying creation.',
+  inputSchema:{type:'object',properties:{},additionalProperties:false},
+  annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false},
+};
+const delegatedCreateTool={
+  name:'create_game_draft',
+  description:'Save validated private KAPLAY source for the connected account, after explicit creation permission. If permission is missing, request it and wait for the human. Reuse submissionId for retries. Not a build or playable preview.',
+  inputSchema:MCP_TOOLS.find(tool=>tool.name==='create_game_draft')!.inputSchema,
+  annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true,openWorldHint:false},
+};
+
+export function createDevMcpHandlers(auth: McpAuth, delegation?: DevDelegation) {
   const metadata = createMetadataHandlers(auth);
   const protectedRequest = withMcpAuth(auth, async (request, identity) => {
     if (identity.expiresAt === undefined || !Number.isFinite(identity.expiresAt)) {
@@ -104,6 +120,28 @@ export function createDevMcpHandlers(auth: McpAuth) {
       });
     }
 
+    if (delegation && message?.jsonrpc==='2.0' && message.method==='tools/call' &&
+        (message.params?.name===permissionTool.name||message.params?.name===delegatedCreateTool.name)) {
+      const id=message.id;
+      if(typeof id!=='string'&&typeof id!=='number')
+        return Response.json({jsonrpc:'2.0',id:null,error:{code:-32600,message:'A request ID is required'}},{status:400});
+      const args=message.params.arguments;
+      if(message.params.name===permissionTool.name&&args!==undefined&&
+         (typeof args!=='object'||args===null||Array.isArray(args)||Object.keys(args).length!==0))
+        return Response.json({jsonrpc:'2.0',id,error:{code:-32602,message:'This tool takes no arguments'}});
+      const ctx=verifiedDelegationIdentity(identity,delegation.issuer,delegation.resource);
+      const reply=(data:unknown)=>Response.json({jsonrpc:'2.0',id,result:{content:[{type:'text',text:JSON.stringify(data)}]}});
+      if(!ctx)return reply({ok:false,error:'FORBIDDEN'});
+      try {
+        if(message.params.name===permissionTool.name)return reply(await delegation.requestPermission(ctx));
+        const writer=await delegation.resolveWriter(ctx);
+        if(!writer)return reply({ok:false,error:'CREATION_PERMISSION_REQUIRED',
+          approvalUrl:new URL('/dashboard/connected-apps',delegation.resource).href,
+          message:'Call request_game_creation_permission, then wait for explicit human approval.'});
+        return Response.json(await processVerifiedDraftCall(id,args,ctx.subjectId,writer));
+      }catch {return reply({ok:false,error:'PRIVATE_STORAGE_UNAVAILABLE'});}
+    }
+
     const response = await handleMcpHttpRequest({ method: 'POST', headers: {}, body }, {});
     if (response.status === 200 && (message?.method === 'initialize' || message?.method === 'tools/list')) {
       const data = JSON.parse(response.body);
@@ -116,6 +154,7 @@ export function createDevMcpHandlers(auth: McpAuth) {
         data.result.tools = data.result.tools.map((tool: Record<string, unknown>) =>
           ({...tool, annotations: readOnlyAnnotations}));
         data.result.tools.push(accountTool);
+        if(delegation)data.result.tools.push(permissionTool,delegatedCreateTool);
       }
       return Response.json(data);
     }
@@ -144,7 +183,10 @@ let handlers: ReturnType<typeof createDevMcpHandlers> | undefined;
 export function devMcpHandlers() {
   const config = readDevOAuthConfig(process.env);
   if (!config) return;
-  return handlers ??= createDevMcpHandlers(createMcpAuth(config));
+  // The public read-only connector remains unchanged unless explicitly enabled.
+  // The verified SDK instance and grant adapter use the same issuer/resource.
+  const delegation=delegationOrigin(process.env)?createDevDelegation(config.baseUrl,config.resource):undefined;
+  return handlers ??= createDevMcpHandlers(createMcpAuth(config),delegation);
 }
 
 /** Root discovery fallback for clients that do not follow the path-specific challenge.

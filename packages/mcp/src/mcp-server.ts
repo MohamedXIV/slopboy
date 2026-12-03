@@ -520,10 +520,27 @@ export async function processJsonRpc(
   }
 }
 
+/** Internal server adapter only. The transport has already verified the OAuth
+ * subject and must supply a grant-bound writer, not the dashboard executor.
+ * Keep the old HS256 HTTP lane separate; never synthesize mcp:write scopes. */
+export async function processVerifiedDraftCall(
+  id: JsonRpcRequest['id'], args: unknown, ownerId: string,
+  writer: NonNullable<McpServerOptions['onSaveDraft']>,
+): Promise<JsonRpcResponse> {
+  if (!UUID_PATTERN.test(ownerId)) return {jsonrpc:'2.0',id,error:{code:-32003,message:'Verified account required'}};
+  const tool = MCP_TOOLS.find(item => item.name === 'create_game_draft')!;
+  const input = args === undefined ? {} : args;
+  if (!isObject(input)) return invalidArguments(id,'arguments');
+  const field=invalidArgument(tool.inputSchema,input);
+  if (field) return invalidArguments(id,field);
+  const result=await executeTool(tool.name,input,{userId:ownerId},{onSaveDraft:writer});
+  return {jsonrpc:'2.0',id,result:{content:[{type:'text',text:JSON.stringify(result,null,2)}]}};
+}
+
 async function executeTool(
   name: string,
   args: Record<string, unknown>,
-  subject: AuthSubject | undefined,
+  subject: Pick<AuthSubject,'userId'> | undefined,
   options: McpServerOptions
 ): Promise<unknown> {
   switch (name) {

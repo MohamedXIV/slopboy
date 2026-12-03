@@ -28,6 +28,8 @@ test('MCP adapter uses verified creator and shared source transaction with durab
   assert.equal(calls[0].actorId, draft.ownerId);
   assert.equal(calls[0].submission, draft.submissionId);
   assert.equal(calls[0].manifest.deviceProfile, draft.deviceProfile);
+  assert.equal(calls[0].manifest.deviceRevision, V2_DEVICE_1000.revision);
+  assert.equal(calls[1].manifest.deviceRevision, calls[0].manifest.deviceRevision);
   assert.equal(calls[0].metadata?.genre, 'Other');
   assert.equal(calls[0].fingerprint, calls[1].fingerprint);
 });
