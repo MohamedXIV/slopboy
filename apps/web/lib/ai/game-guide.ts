@@ -1,4 +1,5 @@
-import {V2_DEVICE_1000} from '../../../../packages/hardware/src/v2.ts';
+import {V2_DEVICE_1000, listV2HardwareProfiles} from '../../../../packages/hardware/src/v2.ts';
+import {describeDeviceOutput} from '../../../../packages/cartridge/src/agent-templates.ts';
 import {ENGINE_REGISTRY} from '../../../../packages/cartridge/src/engine-registry.ts';
 import {SAVE_AUTHORING_CONTRACT,SAVE_AUTHORING_GUIDELINES} from '../../../../packages/cartridge/src/save-authoring.ts';
 
@@ -18,6 +19,12 @@ export function getGameGuideContract() {
       display: V2_DEVICE_1000.display,
       inputs: V2_DEVICE_1000.inputs,
     },
+    devices: listV2HardwareProfiles().map(profile => ({
+      id: profile.id,
+      revision: profile.revision,
+      display: profile.display,
+      inputs: profile.inputs,
+    })),
     engines: Object.values(ENGINE_REGISTRY).map(engine => ({
       id: engine.id,
       name: engine.name,
@@ -68,11 +75,11 @@ Make an original, small, fun-to-test prototype with clear controls, goals, feedb
 ## Target device: ${guide.device.id}
 
 - Device profile: \`${guide.device.id}\`, revision \`${guide.device.revision}\`.
-- Logical screen: **${guide.device.display.width} × ${guide.device.display.height}** pixels, aspect ratio **10:9**.
+- Logical screen: **${guide.device.display.width} × ${guide.device.display.height}** pixels, aspect ratio **${describeDeviceOutput(V2_DEVICE_1000).aspectRatio}**.
 - Display output: **${guide.device.display.indexedColors} indexed colors**. Render within this logical frame and quantize the final display output; palette cosmetics do not increase color count.
 - Physical inputs: ${guide.device.inputs.map(input => `\`${input}\``).join(', ')}. Explain the mapping to the player.
 - Do **not** invent hardware CPU/RAM/ROM capacity, FPS, audio voices, save capacity, or cartridge size limits. Service/build quotas are different from fantasy hardware.
-- Other device families are concepts, not selectable active targets.
+- The manual import v1 workflow currently targets the default device above. Active device discovery is available through MCP (\`list_supported_devices\`, \`get_device_specs\`); never select a concept device or assume a listed device has a maintained template.
 
 ## Engine registry: exact pinned versions and honest readiness
 

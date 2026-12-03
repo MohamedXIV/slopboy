@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {V2_DEVICE_1000} from '../packages/hardware/src/v2.ts';
+import {V2_DEVICE_1000, listV2HardwareProfiles} from '../packages/hardware/src/v2.ts';
 import {ENGINE_REGISTRY} from '../packages/cartridge/src/engine-registry.ts';
 import {SAVE_MODES} from '../packages/runtime/src/save-capabilities.ts';
 import {getAgentCodingInstructions,getGameTemplate,getEngineCapabilities} from '../packages/cartridge/src/agent-templates.ts';
@@ -69,6 +69,8 @@ test('versioned Markdown and JSON mirror the canonical V2 device and engine regi
   assert.deepEqual(contract.device.display, V2_DEVICE_1000.display);
   assert.deepEqual(contract.device.inputs, V2_DEVICE_1000.inputs);
   assert.equal(contract.device.revision, V2_DEVICE_1000.revision);
+  assert.deepEqual(contract.devices.map(device => device.id), listV2HardwareProfiles().map(profile => profile.id));
+  assert.deepEqual(contract.devices[0], contract.device);
   assert.equal(contract.engines.length, Object.keys(ENGINE_REGISTRY).length);
   for (const engine of contract.engines) {
     const canonical = ENGINE_REGISTRY[engine.id];

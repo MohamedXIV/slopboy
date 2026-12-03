@@ -26,7 +26,21 @@ import {
   type ManifestAssetDeclaration,
   ManifestError,
 } from './manifest-v2.ts';
-import { V2_DEVICE_1000 } from '../../hardware/src/v2.ts';
+import { V2_DEVICE_1000, getV2HardwareProfile, type V2HardwareProfile } from '../../hardware/src/v2.ts';
+
+/** Device metadata shared by discovery and AI-facing instructions. */
+export function describeDeviceOutput(profile: V2HardwareProfile) {
+  const {width, height, indexedColors: colors} = profile.display;
+  let a = width, b = height;
+  while (b !== 0) { const remainder = a % b; a = b; b = remainder; }
+  return {width, height, colors, aspectRatio: `${width / a}:${height / a}`};
+}
+
+function resolveDeviceProfile(id = V2_DEVICE_1000.id): Readonly<V2HardwareProfile> {
+  const profile = getV2HardwareProfile(id);
+  if (!profile) throw new Error('Unknown deviceProfile');
+  return profile;
+}
 
 export interface AgentDiagnostic {
   readonly severity: 'error' | 'warning' | 'info';
@@ -129,7 +143,7 @@ const FORBIDDEN_IDENTIFIERS_INFO: Record<string, { code: string; desc: string; f
   document: {
     code: 'DOM_ACCESS_FORBIDDEN',
     desc: "Direct access to 'document' is forbidden. Cartridges cannot manipulate the DOM shell.",
-    fix: "Use the engine's canvas rendering APIs. All graphics must render inside the 160x144 canvas.",
+    fix: "Use the engine's canvas rendering APIs. All graphics must render inside the selected device's logical canvas.",
   },
   globalThis: {
     code: 'GLOBAL_ACCESS_FORBIDDEN',
@@ -563,7 +577,7 @@ export function recommendEngine(promptOrGenre: string): EngineRecommendation {
  * Does NOT label experimental engines as production-ready.
  */
 export function listSupportedEngines(options?: { deviceProfile?: string }): readonly SupportedEngineInfo[] {
-  const profile = options?.deviceProfile || V2_DEVICE_1000.id;
+  const profile = resolveDeviceProfile(options?.deviceProfile);
   const registry = getEngineRegistry();
 
   const recommendationsMap: Record<EngineId, readonly string[]> = {
@@ -585,12 +599,7 @@ export function listSupportedEngines(options?: { deviceProfile?: string }): read
     entrypointExtensions: desc.entrypointExtensions,
     capabilities: desc.capabilities,
     recommendedFor: recommendationsMap[desc.id] || [],
-    deviceOutput: {
-      width: 160,
-      height: 144,
-      colors: 4,
-      aspectRatio: '10:9',
-    },
+    deviceOutput: describeDeviceOutput(profile),
   }));
 }
 
@@ -605,8 +614,10 @@ export function getEngineCapabilities(options: { engineId: string; deviceProfile
     throw new Error(`Unknown engineId "${options.engineId}". Supported engines: ${Object.keys(ENGINE_REGISTRY).join(', ')}`);
   }
 
+  const profile = resolveDeviceProfile(options.deviceProfile);
+  const output = describeDeviceOutput(profile);
   const guidelines = [
-    `Target: ${desc.name} (${desc.version}) on Slopboy 1000 (160x144, 4 indexed colors).`,
+    `Target: ${desc.name} (${desc.version}) on ${profile.id} (${output.width}x${output.height}, ${output.colors} indexed colors).`,
     `Entrypoint must be in src/ with extension ${desc.entrypointExtensions.join(' or ')}.`,
     `Allowed imports: ${desc.allowedImports.join(', ')}. Remote CDN scripts and unapproved packages are strictly rejected.`,
     'No DOM access (window, document) and no network calls (fetch, WebSocket).',
@@ -617,11 +628,8 @@ export function getEngineCapabilities(options: { engineId: string; deviceProfile
   return {
     engine: desc,
     hardwareConstraints: {
-      width: 160,
-      height: 144,
-      colors: 4,
-      aspectRatio: '10:9',
-      buttons: [...V2_DEVICE_1000.inputs],
+      ...output,
+      buttons: [...profile.inputs],
     },
     allowedImports: [...desc.allowedImports],
     forbiddenApis: Object.keys(FORBIDDEN_IDENTIFIERS_INFO),
@@ -649,7 +657,14 @@ export function getGameTemplate(options: {
     throw new Error(`Unknown engineId "${options.engineId}". Supported engines: ${Object.keys(ENGINE_REGISTRY).join(', ')}`);
   }
 
-  const deviceProfile = options.deviceProfile || V2_DEVICE_1000.id;
+  const profile = resolveDeviceProfile(options.deviceProfile);
+  const deviceProfile = profile.id;
+  // The maintained starter sources still target the 1000 geometry and inputs.
+  // Fail closed rather than hand an agent an incompatible starter for a new device.
+  if (profile.id !== V2_DEVICE_1000.id || profile.revision !== V2_DEVICE_1000.revision) {
+    throw new Error('No maintained starter template for this device revision');
+  }
+  const output = describeDeviceOutput(profile);
   const gameId = options.gameId || '00000000-0000-4000-8000-000000000001';
   const revisionId = options.revisionId || '00000000-0000-4000-8000-000000000002';
   const title = options.title || `Starter ${desc.name} Game`;
@@ -692,7 +707,7 @@ export function getGameTemplate(options: {
       `# ${title}`,
       '',
       `Engine: ${desc.name} (${desc.version})`,
-      `Device Profile: ${deviceProfile} (160x144, 4-color indexed palette)`,
+      `Device Profile: ${deviceProfile} (${output.width}x${output.height}, ${output.colors}-color indexed palette)`,
       '',
       '## Controls',
       '- D-Pad: UP, DOWN, LEFT, RIGHT',
@@ -702,7 +717,7 @@ export function getGameTemplate(options: {
       '- Do not add remote CDN imports or unapproved npm packages.',
       '- Do not access window, document, fetch, or localStorage.',
       '- Generate visuals, music and sound effects procedurally from source. Keep assets empty.',
-      '- Render all visuals inside the 160x144 coordinate space.',
+      `- Render all visuals inside the ${output.width}x${output.height} coordinate space.`,
       ...SAVE_AUTHORING_GUIDELINES.map(line=>'- '+line),
     ].join('\n') + '\n',
   };
@@ -714,14 +729,16 @@ export function getGameTemplate(options: {
     manifest,
     files,
     licenseNotice,
-    instructions: getAgentCodingInstructions(desc.id),
+    instructions: getAgentCodingInstructions(desc.id, profile.id),
   };
 }
 
 /**
  * Concise coding instructions for AI Coding Agents (ChatGPT, Claude, etc.).
  */
-export function getAgentCodingInstructions(engineId?: EngineId): string {
+export function getAgentCodingInstructions(engineId?: EngineId, deviceProfile?: string): string {
+  const profile = resolveDeviceProfile(deviceProfile);
+  const output = describeDeviceOutput(profile);
   const engineText = engineId
     ? `Target Engine: ${engineId} (pinned version: ${ENGINE_REGISTRY[engineId]?.version || 'pinned'}).`
     : 'Target Engines: kaplay (3001.0.19) or pixel-v1 (0.1.0).';
@@ -732,13 +749,9 @@ export function getAgentCodingInstructions(engineId?: EngineId): string {
 ${engineText}
 
 ## Virtual Console Hardware Specification
-1. Logical Display: 160 x 144 pixels strictly. Aspect ratio 10:9.
-2. Palette: 4 indexed colors only:
-   - Color 0 (Lightest / Background): RGB(220, 233, 177)
-   - Color 1 (Light Accent): RGB(170, 194, 130)
-   - Color 2 (Dark Accent): RGB(100, 132, 104)
-   - Color 3 (Ink / Foreground): RGB(40, 72, 62)
-3. Physical Controls: D-Pad (UP, DOWN, LEFT, RIGHT), Action buttons (A, B), Menu buttons (START, SELECT).
+1. Logical Display: ${output.width} x ${output.height} pixels strictly. Aspect ratio ${output.aspectRatio}.
+2. Palette: ${output.colors} indexed colors only. Use the host's palette mapping; cosmetic palettes do not change the number of available colors.
+3. Physical Controls: ${profile.inputs.join(', ')}.
 
 ## Strict Security & Sandbox Rules
 - NO DOM access: 'window', 'document', and DOM element creation are strictly forbidden.
@@ -755,7 +768,7 @@ ${SAVE_AUTHORING_GUIDELINES.map(line=>'- '+line).join('\n')}
 - Always export a default game setup function or GameModule.
 - Keep game logic responsive to the host lifecycle. No fixed simulation tick is required.
 - Generate art and audio procedurally in source with documented host/engine APIs. Leave the game silent if the adapter has no supported audio API. Use no media files or embedded samples.
-- All visuals must fit within the 160x144 viewport.
+- All visuals must fit within the ${output.width}x${output.height} viewport.
 `.trim();
 }
 
