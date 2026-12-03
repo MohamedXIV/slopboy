@@ -88,10 +88,19 @@ export default function PrivateKaplayPreview({
     ReadonlyArray<{message: string; line?: number; column?: number}>
   >([]);
   const [buildError, setBuildError] = useState('');
-  const [runtimeState, setRuntimeState] = useState('idle');
+  const [runtimeState, setRuntimeState] = useState('booting');
   const [runtimeError, setRuntimeError] = useState('');
   const [diagnostics, setDiagnostics] = useState<KaplayDiagnostics | null>(null);
   const [bootNonce, setBootNonce] = useState(0);
+
+  const triggerReload = useCallback(() => {
+    setBuildState('loading');
+    setBuildError('');
+    setBuildDiagnostics([]);
+    setRuntimeError('');
+    setRuntimeState('booting');
+    setBootNonce((n) => n + 1);
+  }, []);
 
   const paint = useCallback((pixels: Uint8Array) => {
     const ctx = canvasRef.current?.getContext('2d', {alpha: false});
@@ -118,10 +127,6 @@ export default function PrivateKaplayPreview({
     const controller = new AbortController();
     const query = revisionId ? `?revision=${encodeURIComponent(revisionId)}` : '';
     const url = `/api/manage/games/${encodeURIComponent(gameId)}/preview-build${query}`;
-
-    setBuildState('loading');
-    setBuildError('');
-    setBuildDiagnostics([]);
 
     fetch(url, {cache: 'no-store', signal: controller.signal})
       .then(async (resp) => {
@@ -161,8 +166,6 @@ export default function PrivateKaplayPreview({
     if (buildState !== 'ready' || !buildMeta || !sandboxRef.current) return;
     const target = sandboxRef.current;
     let live = true;
-    setRuntimeError('');
-    setRuntimeState('booting');
 
     const controller = new AbortController();
     (async () => {
@@ -335,7 +338,7 @@ export default function PrivateKaplayPreview({
             )}
           </Alert.Content>
         </Alert>
-        <Button type="button" variant="secondary" size="sm" onPress={() => setBootNonce((n) => n + 1)}>
+        <Button type="button" variant="secondary" size="sm" onPress={triggerReload}>
           Retry build
         </Button>
       </Card>
@@ -377,7 +380,7 @@ export default function PrivateKaplayPreview({
               type="button"
               size="sm"
               variant="secondary"
-              onPress={() => setBootNonce((n) => n + 1)}
+              onPress={triggerReload}
             >
               Restart
             </Button>
