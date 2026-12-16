@@ -1,5 +1,6 @@
 import type {NextConfig} from 'next';
 const config:NextConfig={
+  output:'standalone',
   // Build-produced bundles live outside public/, and must be traced into the
   // cartridge Route Handler's serverless function (never CDN static assets).
   outputFileTracingIncludes:{'/cartridges/[...parts]':['./private/cartridges/**/*.slop']},

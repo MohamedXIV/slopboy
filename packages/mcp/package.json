@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@slopboy/cartridge": "workspace:*",
-    "@slopboy/hardware": "workspace:*"
+    "@slopboy/cartridge": "*",
+    "@slopboy/hardware": "*"
   }
 }

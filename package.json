@@ -3,15 +3,19 @@
   "private": true,
   "type": "module",
   "version": "0.0.0",
-  "packageManager": "pnpm@10.20.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "engines": {
     "node": ">=22.0.0"
   },
   "scripts": {
-    "dev": "pnpm icons:build && pnpm cartridge:build && pnpm --filter @slopboy/web dev",
-    "build": "pnpm icons:build && pnpm cartridge:build && pnpm cartridge:attest && pnpm cartridge:immutable && pnpm kaplay:spike-build && pnpm offline:build && pnpm --filter @slopboy/web build",
-    "lint": "pnpm --filter @slopboy/web lint",
-    "typecheck": "pnpm --filter @slopboy/web typecheck && pnpm exec tsc --noEmit -p tsconfig.tools.json",
+    "dev": "npm run icons:build && npm run cartridge:build && npm run dev --workspace=@slopboy/web",
+    "start": "npm run start --workspace=@slopboy/web",
+    "build": "npm run icons:build && npm run cartridge:build && npm run cartridge:attest && npm run cartridge:immutable && npm run kaplay:spike-build && npm run offline:build && npm run build --workspace=@slopboy/web",
+    "lint": "npm run lint --workspace=@slopboy/web",
+    "typecheck": "npm run typecheck --workspace=@slopboy/web && npx tsc --noEmit -p tsconfig.tools.json",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "cartridge:build": "node --experimental-strip-types tools/build-catalog.ts build",
     "cartridge:verify": "node --experimental-strip-types tools/build-catalog.ts verify",
@@ -30,7 +34,7 @@
     "creator:preview": "node --experimental-strip-types tools/creator-cli.ts preview",
     "security:creator-preview": "node --experimental-strip-types tools/creator-preview-smoke.ts",
     "security:pwa-browser": "node --experimental-strip-types tools/offline-browser-smoke.ts",
-    "security:runtime-routes": "node --experimental-strip-types tools/runtime-route-smoke.ts && pnpm security:auth-routes",
+    "security:runtime-routes": "node --experimental-strip-types tools/runtime-route-smoke.ts && npm run security:auth-routes",
     "security:auth-routes": "node --experimental-strip-types tools/auth-route-smoke.ts",
     "security:cloud-hosted": "node --experimental-strip-types tools/hosted-cloud-acceptance.ts",
     "security:live-preview": "node --experimental-strip-types tools/live-preview-acceptance.ts",

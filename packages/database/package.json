@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@slopboy/catalog": "workspace:*"
+    "@slopboy/catalog": "*"
   },
   "exports": {
     ".": "./src/index.ts",
