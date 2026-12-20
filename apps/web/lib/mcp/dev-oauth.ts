@@ -1,7 +1,7 @@
 import { createMcpAuth, type McpAuth } from '@neon/oauth/mcp';
 import { createMetadataHandlers, withMcpAuth } from '@neon/oauth/mcp/next';
 import { handleMcpHttpRequest, MCP_TOOLS, processVerifiedDraftCall } from '@slopboy/mcp';
-import { delegationOrigin } from '../../server/mcp-delegation-contract.ts';
+import { delegationConfig } from '../../server/mcp-delegation-contract.ts';
 import { createDevDelegation, type DevDelegation } from '../../server/mcp-delegation-bridge.ts';
 import { verifiedDelegationIdentity } from '../../server/mcp-delegation-identity.ts';
 import { readBoundedBytes } from '../../server/bounded-json.ts';
@@ -185,7 +185,9 @@ export function devMcpHandlers() {
   if (!config) return;
   // The public read-only connector remains unchanged unless explicitly enabled.
   // The verified SDK instance and grant adapter use the same issuer/resource.
-  const delegation=delegationOrigin(process.env)?createDevDelegation(config.baseUrl,config.resource):undefined;
+  const delegation = delegationConfig(process.env)?.resource === config.resource
+    ? createDevDelegation(config.baseUrl, config.resource)
+    : undefined;
   return handlers ??= createDevMcpHandlers(createMcpAuth(config),delegation);
 }
 

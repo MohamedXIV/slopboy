@@ -24,3 +24,4 @@ coverage/
 /apps/web/public/offline-build.json
 apps/web/next-env.d.ts
 
+.neon

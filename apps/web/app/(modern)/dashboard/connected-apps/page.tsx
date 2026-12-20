@@ -1,14 +1,14 @@
 import {notFound} from 'next/navigation';
 import Link from 'next/link';
 import {currentSubject} from '@/lib/auth/server';
-import {delegationOrigin} from '@/server/mcp-delegation-contract';
+import {delegationConfig} from '@/server/mcp-delegation-contract';
 import ConnectedApps from '@/components/auth/ConnectedApps';
 
 export const dynamic='force-dynamic';
 export const metadata={title:'Connected apps · Slopboy'};
 
 export default async function ConnectedAppsPage(){
-  if(!delegationOrigin(process.env))notFound();
+  if(!delegationConfig(process.env))notFound();
   const actor=await currentSubject();
   return <main className="mx-auto w-full max-w-3xl space-y-6 px-4 py-10 sm:px-8">
     <Link href="/dashboard" className="text-sm underline">Back to dashboard</Link>

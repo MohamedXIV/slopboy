@@ -29,6 +29,7 @@
   },
   "include": [
     "packages/**/*.ts",
+    "functions/**/*.ts",
     "tools/**/*.ts",
     "examples/**/*.ts",
     "tests/**/*.ts"
