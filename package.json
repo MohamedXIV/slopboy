@@ -10,6 +10,7 @@
   "engines": {
     "node": ">=22.0.0"
   },
+  "packageManager": "npm@10.9.9",
   "scripts": {
     "dev": "npm run icons:build && npm run cartridge:build && npm run dev --workspace=@slopboy/web",
     "start": "npm run start --workspace=@slopboy/web",
@@ -56,7 +57,7 @@
     "@neon/env": "^2.1.29",
     "@neon/functions": "^0.11.0",
     "@types/pg": "^8.23.1",
-    "hono": "^5.0.3",
+    "hono": "^4.13.27",
     "pg": "^8.23.1",
     "zod": "^4.6.7"
   }
