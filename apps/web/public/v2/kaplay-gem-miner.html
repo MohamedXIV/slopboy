@@ -85,12 +85,13 @@ window.addEventListener("message", async event => {
       const imported = await loadModule(engineSource);
       const cart = await loadModule(cartridgeSource);
       if (typeof imported.default !== "function" || typeof cart.default !== "function") throw Error("Missing KAPLAY entrypoint");
-      let storedSave = typeof message.save === "string" ? message.save : null;
+      const isSafeSave = (val) => typeof val === "string" && !val.includes("\0") && new TextEncoder().encode(val).byteLength <= 8192;
+      let storedSave = isSafeSave(message.save) ? message.save : null;
       const hostContext = {
         storage: {
           load: () => storedSave,
           save: (val) => {
-            if (typeof val !== "string" || new TextEncoder().encode(val).byteLength > 8192) throw Error("Save budget exceeded");
+            if (!isSafeSave(val)) throw Error("Save budget exceeded");
             storedSave = val;
             post("save", { value: val });
           },

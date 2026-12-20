@@ -13,6 +13,7 @@ const sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 const CHROME_STARTUP_TIMEOUT_MS=30_000;
 const CHROME_STARTUP_POLL_INTERVAL_MS=100;
 function chromeBinary():string{
+  if(process.env.CHROME_BINARY)return process.env.CHROME_BINARY;
   for(const bin of ['google-chrome','chromium','chromium-browser']){
     if(spawnSync('which',[bin],{encoding:'utf8'}).status===0)return bin;
   }

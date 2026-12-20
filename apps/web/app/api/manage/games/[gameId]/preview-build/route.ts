@@ -1,6 +1,6 @@
 import {neon} from '@neondatabase/serverless';
 import {isGameUuid} from '@slopboy/catalog';
-import {buildPrivateSourceBundle} from '@slopboy/cartridge/isolated-builder';
+import {buildPrivateSourceBundle, verifyPrivateSourceBundle} from '@slopboy/cartridge/isolated-builder';
 import {PRIVATE_SOURCE_TEMPLATE} from '@slopboy/cartridge/private-source-template';
 import {currentSubject} from '@/lib/auth/server';
 import {privateHeaders} from '@/server/private-source-request';
@@ -85,6 +85,20 @@ export async function GET(
           diagnostics: built.diagnostics,
         },
         422,
+      );
+    }
+
+    if (!verifyPrivateSourceBundle(built.bundle)) {
+      return json(
+        {
+          status: 'failed',
+          gameId,
+          revisionId: row.revision_id,
+          title: row.title,
+          code: 'CRASH',
+          diagnostics: [{message: 'Compiled bundle integrity check failed.'}],
+        },
+        500,
       );
     }
 

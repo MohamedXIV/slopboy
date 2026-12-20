@@ -259,6 +259,7 @@ export class KaplayEngineAdapter implements EngineAdapter {
     if (payload.key !== this._sessionKey) return;
 
     if (payload.type === 'ready') {
+      if (!this._booted || this._isOpaque) return;
       const { width, height } = this._host?.display ?? { width: 0, height: 0 };
       const dims = payload.dimensions;
       if (
@@ -316,7 +317,7 @@ export class KaplayEngineAdapter implements EngineAdapter {
   }
 
   private handleFrameMessage(msg: Record<string, unknown>): void {
-    if (!this._host || this._terminated) return;
+    if (!this._host || this._terminated || !this._isOpaque) return;
     const pixels = msg.pixels;
     const { width, height, indexedColors } = this._host.display;
 
@@ -349,7 +350,7 @@ export class KaplayEngineAdapter implements EngineAdapter {
   }
 
   private handleSaveMessage(value: unknown): void {
-    if (!this._host || this._terminated) return;
+    if (!this._host || this._terminated || !this._isOpaque) return;
     if (value !== null && typeof value !== 'string') {
       this._host.diagnostics.reportError('Rejected non-string KAPLAY save payload');
       return;

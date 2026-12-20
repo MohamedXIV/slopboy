@@ -42,8 +42,9 @@ export async function buildKaplaySpike(): Promise<{bytes:number; codeBytes:numbe
   if (!shell.includes("__KAPLAY_ENGINE_SOURCE__") || !shell.includes("__SLOPBOY_CARTRIDGE_SOURCE__")) {
     throw Error("Spike sandbox template is incomplete");
   }
-  const html = shell.replace("__KAPLAY_ENGINE_SOURCE__", literal(engine))
-    .replace("__SLOPBOY_CARTRIDGE_SOURCE__", literal(game));
+  const html = shell
+    .replace("__KAPLAY_ENGINE_SOURCE__", () => literal(engine))
+    .replace("__SLOPBOY_CARTRIDGE_SOURCE__", () => literal(game));
   if (Buffer.byteLength(html) > 8 * 1024 * 1024) throw Error("Sandbox test bundle exceeds platform safety ceiling");
   await mkdir(dirname(output), {recursive:true});
   await writeFile(output, html, "utf8");
@@ -65,8 +66,9 @@ async function buildGemMiner(): Promise<void> {
     compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022, verbatimModuleSyntax: false }
   }).outputText;
   if (/\bfrom\s*["']|\bimport\s*\(/.test(output)) throw Error("Gem Miner output contains unresolved imports");
-  const html = shell.replace("__KAPLAY_ENGINE_SOURCE__", literal(engine))
-    .replace("__SLOPBOY_CARTRIDGE_SOURCE__", literal(output));
+  const html = shell
+    .replace("__KAPLAY_ENGINE_SOURCE__", () => literal(engine))
+    .replace("__SLOPBOY_CARTRIDGE_SOURCE__", () => literal(output));
   if (Buffer.byteLength(html) > 8 * 1024 * 1024) throw Error("Gem Miner sandbox exceeds size limit");
   const path = resolve(root, "apps/web/public/v2/kaplay-gem-miner.html");
   await mkdir(dirname(path), { recursive: true });
@@ -80,7 +82,7 @@ async function buildKaplayRuntimeShell(): Promise<void> {
   if (!shell.includes("__KAPLAY_ENGINE_SOURCE__") || !shell.includes("__SLOPBOY_CARTRIDGE_SOURCE__")) {
     throw Error("KAPLAY runtime shell template is incomplete");
   }
-  const html = shell.replace("__KAPLAY_ENGINE_SOURCE__", literal(engine));
+  const html = shell.replace("__KAPLAY_ENGINE_SOURCE__", () => literal(engine));
   if (Buffer.byteLength(html) > 8 * 1024 * 1024) throw Error("KAPLAY runtime shell exceeds size limit");
   const path = resolve(root, "apps/web/public/v2/kaplay-runtime-shell.html");
   await mkdir(dirname(path), { recursive: true });

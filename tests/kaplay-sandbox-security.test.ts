@@ -114,8 +114,9 @@ test('spoofed ready handshake and wrong session keys are rejected fail-closed', 
   assert.equal(frames.length, 0);
   assert.equal(adapter.diagnostics.terminated, false);
 
-  // Valid key but opaque: false must terminate immediately.
+  // Valid boot + key with opaque: false must terminate immediately.
   const realKey = (adapter as any)._sessionKey;
+  (adapter as any).handleSandboxMessage({ scope: KAPLAY_SANDBOX_SCOPE, type: 'boot' });
   (adapter as any).handleSandboxMessage({
     scope: KAPLAY_SANDBOX_SCOPE,
     type: 'ready',
@@ -143,6 +144,12 @@ test('consecutive invalid frames trigger fail-closed termination', async () => {
   const adapter = new KaplayEngineAdapter({ maxInvalidFrames: 3 });
   await adapter.init(bridge);
   adapter.start();
+  const realKey = (adapter as any)._sessionKey;
+  (adapter as any).handleSandboxMessage({ scope: KAPLAY_SANDBOX_SCOPE, type: 'boot' });
+  (adapter as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE, type: 'ready', key: realKey,
+    opaque: true, webgl: true, dimensions: [160, 144],
+  });
 
   const badPixels = new Uint8Array(160 * 144).fill(7); // out-of-range shade for 4-shade device
   (adapter as any).handleFrameMessage({ pixels: badPixels });
@@ -162,6 +169,12 @@ test('hostile save payloads (oversized, null-byte, non-string, rapid flood) are 
   const { bridge, saves, errors } = createMockBridge();
   const adapter = new KaplayEngineAdapter({ minSaveIntervalMs: 200 });
   await adapter.init(bridge);
+  const realKey = (adapter as any)._sessionKey;
+  (adapter as any).handleSandboxMessage({ scope: KAPLAY_SANDBOX_SCOPE, type: 'boot' });
+  (adapter as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE, type: 'ready', key: realKey,
+    opaque: true, webgl: true, dimensions: [160, 144],
+  });
 
   // Oversized save
   (adapter as any).handleSaveMessage('x'.repeat(KAPLAY_MAX_SAVE_BYTES + 1));
@@ -179,3 +192,82 @@ test('hostile save payloads (oversized, null-byte, non-string, rapid flood) are 
   assert.ok(errors.some(e => e.includes('rate limit')));
   adapter.dispose();
 });
+
+test('frames and saves are dropped before verified opaque ready, and ready is single-use', async () => {
+  const { bridge, frames, saves, errors } = createMockBridge();
+  const adapter = new KaplayEngineAdapter();
+  await adapter.init(bridge);
+  adapter.start();
+  const realKey = (adapter as any)._sessionKey;
+
+  // Ready before boot must be ignored.
+  (adapter as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'ready',
+    key: realKey,
+    opaque: true,
+    webgl: true,
+    dimensions: [160, 144],
+  });
+  assert.equal(adapter.diagnostics.opaque, false);
+
+  // Frame and save before verified opaque ready must never reach host bridge.
+  (adapter as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'frame',
+    key: realKey,
+    pixels: new Uint8Array(160 * 144),
+  });
+  (adapter as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'save',
+    key: realKey,
+    value: '{"score":99}',
+  });
+  assert.equal(frames.length, 0);
+  assert.equal(saves.length, 0);
+
+  // Boot + valid ready promotes adapter to opaque/webgl ready.
+  (adapter as any).handleSandboxMessage({ scope: KAPLAY_SANDBOX_SCOPE, type: 'boot' });
+  (adapter as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'ready',
+    key: realKey,
+    opaque: true,
+    webgl: true,
+    dimensions: [160, 144],
+  });
+  assert.equal(adapter.diagnostics.opaque, true);
+  assert.equal(adapter.diagnostics.webgl, true);
+
+  // Replayed ready with opaque: false after verification must be ignored (no state corruption).
+  (adapter as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'ready',
+    key: realKey,
+    opaque: false,
+    webgl: false,
+    dimensions: [1, 1],
+  });
+  assert.equal(adapter.diagnostics.terminated, false);
+  assert.equal(adapter.diagnostics.opaque, true);
+  assert.equal(errors.length, 0);
+
+  // Now valid frame and save succeed.
+  (adapter as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'frame',
+    key: realKey,
+    pixels: new Uint8Array(160 * 144).fill(1),
+  });
+  (adapter as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'save',
+    key: realKey,
+    value: '{"score":1}',
+  });
+  assert.equal(frames.length, 1);
+  assert.deepEqual(saves, ['{"score":1}']);
+  adapter.dispose();
+});
+

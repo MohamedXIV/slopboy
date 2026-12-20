@@ -178,12 +178,14 @@ export default function PrivateKaplayPreview({
         });
         if (!resp.ok) throw new Error(`Pinned KAPLAY runtime shell unavailable (${resp.status})`);
         const shellTemplate = await resp.text();
-        if (!shellTemplate.includes('__SLOPBOY_CARTRIDGE_SOURCE__')) {
+        const placeholder = '__SLOPBOY_CARTRIDGE_SOURCE__';
+        const firstIdx = shellTemplate.indexOf(placeholder);
+        if (firstIdx === -1 || firstIdx !== shellTemplate.lastIndexOf(placeholder)) {
           throw new Error('Pinned KAPLAY runtime shell is incomplete');
         }
         const sandboxHtml = shellTemplate.replace(
-          '__SLOPBOY_CARTRIDGE_SOURCE__',
-          safeJsLiteral(buildMeta.bundle.compiledJs),
+          placeholder,
+          () => safeJsLiteral(buildMeta.bundle.compiledJs),
         );
         if (!isVettedKaplaySandboxDocument(sandboxHtml)) {
           throw new Error('Sandbox document failed strict CSP verification');

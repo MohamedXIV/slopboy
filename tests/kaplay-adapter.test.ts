@@ -127,8 +127,20 @@ test('KaplayEngineAdapter handles lifecycle, input, frame delivery and save pers
 
   await adapter.init(mockBridge);
 
-  // Simulate starting session
+  // Simulate starting session and verified opaque-origin handshake
   adapter.start();
+  (adapter as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'boot',
+  });
+  (adapter as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'ready',
+    key: (adapter as any)._sessionKey,
+    opaque: true,
+    webgl: true,
+    dimensions: [160, 144],
+  });
 
   // Test frame delivery through adapter logic
   const validPixels = new Uint8Array(160 * 144);
