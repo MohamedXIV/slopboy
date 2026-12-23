@@ -1,3 +1,4 @@
+
 name: P0 internal validation
 
 on:
@@ -9,7 +10,7 @@ on:
       - 'tools/**'
       - 'tests/**'
       - 'package.json'
-      - 'pnpm-workspace.yaml'
+      - 'package-lock.json'
       - 'tsconfig.tools.json'
       - '.github/workflows/p0-internal.yml'
 
@@ -31,53 +32,68 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.20.0
+
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
       - name: Install without lifecycle scripts
-        run: pnpm install --ignore-scripts --frozen-lockfile
+        run: npm ci --ignore-scripts
+
       - name: Install PostgreSQL 18 for real migration integration tests
         if: ${{ hashFiles('packages/database/migrations/*.sql') != '' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-18
+
       - name: Unit tests
-        run: pnpm test
+        run: npm run test
+
       - name: Chromium sandbox isolation regression
-        run: pnpm security:browser
+        run: npm run security:browser
+
       - name: Creator Kit round-trip (no game execution)
         run: |
-          pnpm creator:new ci-smoke
-          pnpm creator:check ci-smoke
-          pnpm creator:build ci-smoke
-          pnpm creator:verify ci-smoke
-          pnpm creator:preview ci-smoke
+          npm run creator:new -- ci-smoke
+          npm run creator:check -- ci-smoke
+          npm run creator:build -- ci-smoke
+          npm run creator:verify -- ci-smoke
+          npm run creator:preview -- ci-smoke
           test -f creations/ci-smoke/dist/ci-smoke.preview.html
+
       - name: Browser smoke local Creator Preview
-        run: pnpm security:creator-preview
+        run: npm run security:creator-preview
+
       - name: Type check
-        run: pnpm typecheck
+        run: npm run typecheck
+
       - name: Lint
-        run: pnpm lint
+        run: npm run lint
+
       - name: Production Next.js server build and PWA assets
-        run: pnpm build
+        run: npm run build
+
       - name: Dynamic runtime UUID and reviewed metadata smoke
-        run: pnpm security:runtime-routes
+        run: npm run security:runtime-routes
+
       - name: V2 real-browser playable device regression
-        run: pnpm security:v2-browser
+        run: npm run security:v2-browser
+
       - name: Real Chromium KAPLAY isolated rendering spike
-        run: pnpm security:kaplay-spike
+        run: npm run security:kaplay-spike
+
       - name: KAPLAY vetted game through real HostSession browser integration
         if: ${{ hashFiles('tools/kaplay-host-browser-smoke.ts') != '' }}
-        run: pnpm security:kaplay-host
+        run: npm run security:kaplay-host
+
       - name: Chromium offline PWA install / guest save / uninstall regression
-        run: pnpm security:pwa-browser
+        run: npm run security:pwa-browser
+
       - name: Verify runtime Next deployment artifacts
         run: |
-          pnpm cartridge:verify
+          npm run cartridge:verify
           test -f apps/web/.next/BUILD_ID
           test -f apps/web/private/cartridges/tiny-catcher.slop
           test -f apps/web/private/cartridges/star-patrol.slop
