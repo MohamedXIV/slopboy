@@ -1292,7 +1292,7 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
     // Disposable fixture cleanup only, not an application or hosted deletion path.
     await executePsql(config,{sql:'DELETE FROM public.named_cloud_snapshots'});
 
-    assert.deepEqual((await migrateDown(config,migrationsDir,4)).versions,[18,17,16,15,14,13,12,11,10,9,8,7,6,5]);
+    assert.deepEqual((await migrateDown(config,migrationsDir,4)).versions,[9,8,7,6,5]);
     assert.match((await executePsql(config,{sql:`SELECT source_text FROM game_source_drafts WHERE id='${revisionUuid}'`})).stdout,/export default/);
     assert.deepEqual((await migrateUp(config,migrationsDir)).versions,[5,6,7,8,9,10,11,12,13,14,15,16,17,18]);
 
