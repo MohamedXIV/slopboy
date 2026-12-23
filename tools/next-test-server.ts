@@ -2,12 +2,23 @@
  * No static HTML emulator, no Vercel SDK and no external credentials.
  */
 import {spawn,type ChildProcess} from 'node:child_process';
+import {existsSync} from 'node:fs';
 import {createServer} from 'node:http';
-import {resolve} from 'node:path';
+import {createRequire} from 'node:module';
+import {dirname,resolve} from 'node:path';
 
 const sleep=(duration:number)=>new Promise<void>(r=>setTimeout(r,duration));
 import {startTestDatabase,BROWSER_RUNTIME_FIXTURE,MANUAL_SAVE_FIXTURE} from './next-test-database.ts';
 export {BROWSER_RUNTIME_FIXTURE,MANUAL_SAVE_FIXTURE};
+function resolveNextExecutable():string{
+  const candidates=[
+    resolve('apps/web/node_modules/next/dist/bin/next'),
+    resolve('node_modules/next/dist/bin/next'),
+  ];
+  for(const candidate of candidates){if(existsSync(candidate))return candidate;}
+  const webRequire=createRequire(resolve('apps/web/package.json'));
+  return resolve(dirname(webRequire.resolve('next/package.json')),'dist/bin/next');
+}
 async function freePort():Promise<number>{
   return new Promise((resolvePort,reject)=>{
     const server=createServer();
@@ -23,7 +34,7 @@ export async function startNextTestServer(requestedPort?:number,options:{databas
   const port=requestedPort??await freePort();
   // Each cluster listens only on its private Unix socket, so no TCP port is bound.
   const database=options.database===false?null:await startTestDatabase(5432);
-  const executable=resolve('apps/web/node_modules/next/dist/bin/next');
+  const executable=resolveNextExecutable();
   const child=spawn(process.execPath,[executable,'start','--hostname','127.0.0.1','--port',String(port)],
     {cwd:resolve('apps/web'),env:{...process.env,NEON_AUTH_BASE_URL:'',NEON_AUTH_COOKIE_SECRET:'',
       DATABASE_URL:'',...database?.env},stdio:['ignore','pipe','pipe']});
