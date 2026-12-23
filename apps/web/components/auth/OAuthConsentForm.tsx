@@ -33,7 +33,7 @@ export default function OAuthConsentForm({clientId,requestedScope}:{clientId:str
       if(result.error)throw result.error;
       // On success the Neon Auth SDK handles the callback redirect itself.
     }catch{
-      setError('Authorization could not be completed. Please restart Connect in ChatGPT or Claude.');
+      setError('Authorization could not be completed. Please restart the connection from the app.');
     }finally{setSubmitting(false);}
   }
 
@@ -42,10 +42,10 @@ export default function OAuthConsentForm({clientId,requestedScope}:{clientId:str
   return <Card className="border border-border p-6">
     <Card.Header className="space-y-3 pb-4">
       <div className="flex items-center gap-2">
-        <Chip size="sm" variant="soft" color="accent">SLOPBOY · DEV ONLY</Chip>
+        <Chip size="sm" variant="soft" color="accent">SLOPBOY · ACCOUNT ACCESS</Chip>
         <span className="font-mono text-[11px] tracking-[0.12em] text-muted uppercase">OAuth connection</span>
       </div>
-      <Card.Title className="text-2xl font-normal tracking-tight">Authorize a read-only connection</Card.Title>
+      <Card.Title className="text-2xl font-normal tracking-tight">Connect your Slopboy account</Card.Title>
       <Card.Description className="text-sm leading-relaxed text-muted">
         {loading
           ?<span role="status" className="inline-flex items-center gap-2">
@@ -66,10 +66,10 @@ export default function OAuthConsentForm({clientId,requestedScope}:{clientId:str
               <Chip size="sm" variant="soft" className="font-mono">{value}</Chip>
             </li>)}
           </ul>
-          :<p className="text-sm text-muted">Standard read-only identity scope.</p>}
+          :<p className="text-sm text-muted">Standard account identity access.</p>}
       </div>
       <p className="text-sm leading-relaxed text-muted">
-        The dev MCP connector can read your Slopboy account ID. It cannot create, change, or delete games.
+        Connecting identifies your Slopboy account to this app. Creating private game drafts is a separate permission that you must explicitly approve inside Slopboy; this connection alone does not grant that permission.
       </p>
       {error&&<Alert status="danger"><Alert.Indicator/><Alert.Content>
         <Alert.Title>Authorization failed</Alert.Title>
@@ -78,7 +78,7 @@ export default function OAuthConsentForm({clientId,requestedScope}:{clientId:str
     </Card.Content>
     <Card.Footer className="flex flex-wrap gap-3 border-t border-border pt-4">
       <Button variant="primary" isDisabled={!client||loading||submitting} isPending={submitting}
-        onPress={()=>void decide(true)}>Allow read-only access</Button>
+        onPress={()=>void decide(true)}>Allow connection</Button>
       <Button variant="secondary" isDisabled={!client||loading||submitting}
         onPress={()=>void decide(false)}>Deny</Button>
     </Card.Footer>

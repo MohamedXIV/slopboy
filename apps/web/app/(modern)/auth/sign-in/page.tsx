@@ -7,20 +7,21 @@ import {V2ActionLink,V2TextLink} from '../../../../components/v2/V2RouteControls
 export const dynamic='force-dynamic';
 export const metadata={title:'Sign in · Slopboy'};
 
-/** The approved Lab authentication composition, connected to the actual sign-in flow. */
+/** Sign-in page for the production Neon OAuth authorization flow. */
 export default async function SignInPage({searchParams}:{searchParams:Promise<{client_id?:string|string[]}>}){
   const query=await searchParams;
   const configured=authReady({
     NEON_AUTH_BASE_URL:process.env.NEON_AUTH_BASE_URL,
     NEON_AUTH_COOKIE_SECRET:process.env.NEON_AUTH_COOKIE_SECRET,
   });
+  const oauthRequest=configured&&process.env.VERCEL_ENV==='production'&&
+    process.env.MCP_PROD_OAUTH_ENABLED==='1'&&
+    typeof query.client_id==='string'&&Boolean(query.client_id);
 
   return <main className="sb-auth-page">
     <SlopboyAuthPanel titleId="sb-auth-title"
       secondary={<V2TextLink href="/auth/activate">Have an invitation? Activate your account</V2TextLink>}>
-      <SignInForm available={configured}
-        oauthRequest={configured&&process.env.VERCEL_ENV==='preview'&&
-          process.env.MCP_DEV_OAUTH_ENABLED==='1'&&typeof query.client_id==='string'&&Boolean(query.client_id)}/>
+      <SignInForm available={configured} oauthRequest={Boolean(oauthRequest)}/>
       {!configured&&<Alert status="warning">
         <Alert.Indicator/>
         <Alert.Content>

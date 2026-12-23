@@ -23,6 +23,7 @@ interface CdpResponse { id?:number; sessionId?:string; result?:Record<string,unk
 export async function openChromePage(url:string,profile:string,initScript?:string){
   const process=spawn(chromeBinary(),[
     '--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',
+    '--use-angle=swiftshader-webgl','--enable-unsafe-swiftshader',
     '--disable-extensions','--disable-background-networking','--no-first-run',
     '--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile,
     'about:blank'
