@@ -5,12 +5,12 @@ import OAuthConsentForm from '../../../../components/auth/OAuthConsentForm';
 export const dynamic='force-dynamic';
 export const metadata={title:'Authorize connection · Slopboy'};
 
-/** An OAuth authorization surface exists only on the explicitly enabled dev Preview. */
+/** Production OAuth consent surface. It stays unavailable until explicitly enabled. */
 export default async function OAuthConsentPage({searchParams}:{searchParams:Promise<{
   client_id?:string|string[];scope?:string|string[];
 }>}){
   const query=await searchParams;
-  if(process.env.VERCEL_ENV!=='preview'||process.env.MCP_DEV_OAUTH_ENABLED!=='1'||
+  if(process.env.VERCEL_ENV!=='production'||process.env.MCP_PROD_OAUTH_ENABLED!=='1'||
     !authReady({NEON_AUTH_BASE_URL:process.env.NEON_AUTH_BASE_URL,
       NEON_AUTH_COOKIE_SECRET:process.env.NEON_AUTH_COOKIE_SECRET})||
     typeof query.client_id!=='string'||!query.client_id)notFound();
