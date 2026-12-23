@@ -3,6 +3,7 @@ import {useEffect,useState,type FormEvent} from 'react';
 import {useRouter} from 'next/navigation';
 import {Alert,Button,Card,Chip,Input,Label,ListBox,Select,Spinner,TextArea,TextField} from '@heroui/react';
 import PrivateSourceForm from './PrivateSourceForm';
+import GameSharingAndStatsPanel from './GameSharingAndStatsPanel';
 
 type Metadata={title:string;tagline:string;description:string;genre:string};
 const initial:Metadata={title:'',tagline:'',description:'',genre:'Other'};
@@ -81,5 +82,6 @@ export default function GameManagementForm({gameId,platform=false,existing}:{gam
       </Card.Content>
     </Card>
     {gameId&&<PrivateSourceForm gameId={gameId}/>}
+    {gameId&&!platform&&<GameSharingAndStatsPanel gameId={gameId}/>}
   </div>;
 }

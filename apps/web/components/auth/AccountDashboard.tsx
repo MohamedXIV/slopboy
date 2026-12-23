@@ -14,12 +14,14 @@ type Revision={
   status:string;engineId:string;engineVersion:string;
 };
 type Game={id:string;title:string;status:string;visibility:string;latestRevision:Revision|null;sourceDraft:{savedAt:string;validated:boolean}|null};
+type SharedGame={id:string;title:string;genre:string;status:string;visibility:string;ownerName:string;grantType:string;expiresAt:string|null};
 type Account={user:User;profile:Profile|null};
 
 export default function AccountDashboard({trustedPreviewEnabled}:{trustedPreviewEnabled:boolean}){
   const router=useRouter();
   const [account,setAccount]=useState<Account|null>(null);
   const [games,setGames]=useState<readonly Game[]>([]);
+  const [sharedGames,setSharedGames]=useState<readonly SharedGame[]>([]);
   const [status,setStatus]=useState<'loading'|'ready'|'unavailable'>('loading');
   const [error,setError]=useState('');
   const generation=useRef(0);
@@ -44,7 +46,10 @@ export default function AccountDashboard({trustedPreviewEnabled}:{trustedPreview
       if(!data?.user || typeof data.user.id!=='string'){setStatus('unavailable');return;}
       setAccount(data);
       if(data.profile && data.user.emailVerified){
-        const response=await fetch('/api/account/games',{credentials:'same-origin',cache:'no-store'});
+        const [response,sharedResponse]=await Promise.all([
+          fetch('/api/account/games',{credentials:'same-origin',cache:'no-store'}),
+          fetch('/api/account/shared-games',{credentials:'same-origin',cache:'no-store'}).catch(()=>null),
+        ]);
         if(current!==generation.current)return;
         if(!response.ok){setError('Private game library is temporarily unavailable.');setGames([]);}
         else{
@@ -52,7 +57,13 @@ export default function AccountDashboard({trustedPreviewEnabled}:{trustedPreview
           if(current!==generation.current)return;
           setGames(Array.isArray(catalog.games)?catalog.games:[]);
         }
-      }else setGames([]);
+        if(sharedResponse&&sharedResponse.ok){
+          const shared=await sharedResponse.json() as {games:SharedGame[]};
+          if(current===generation.current)setSharedGames(Array.isArray(shared.games)?shared.games:[]);
+        }else if(current===generation.current){
+          setSharedGames([]);
+        }
+      }else{setGames([]);setSharedGames([]);}
       setStatus('ready');
     }catch{
       if(current===generation.current)setStatus('unavailable');
@@ -135,7 +146,7 @@ export default function AccountDashboard({trustedPreviewEnabled}:{trustedPreview
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <V2ActionLink href="/manage/new" variant="primary" size="sm">Create a private game ↗</V2ActionLink>
-          {profile.role==='admin'&&<V2ActionLink href="/admin" variant="secondary" size="sm">Manage platform games</V2ActionLink>}
+          {profile.role==='admin'&&<V2ActionLink href="/admin" variant="secondary" size="sm">Admin console</V2ActionLink>}
         </div>
       </Card.Header>
       <Card.Content className="p-6 flex flex-col gap-4">
@@ -181,6 +192,35 @@ export default function AccountDashboard({trustedPreviewEnabled}:{trustedPreview
         <p className="text-xs text-muted pt-2 border-t border-separator">
           New games are private drafts; untrusted game previews are not enabled yet.
         </p>
+      </Card.Content>
+    </Card>}
+
+    {user.emailVerified&&profile&&<Card>
+      <Card.Header className="p-6 pb-3 flex flex-row flex-wrap items-center justify-between gap-2 border-b border-separator">
+        <div>
+          <Card.Title className="text-xl font-normal">Shared with me</Card.Title>
+          <Card.Description>Private games friends explicitly granted your account access to.</Card.Description>
+        </div>
+        <span className="font-mono text-xs text-muted">{sharedGames.length} shared</span>
+      </Card.Header>
+      <Card.Content className="p-6">
+        {sharedGames.length===0?<p className="text-sm text-muted">No private games have been shared with your account yet.</p>:
+          <ul className="flex flex-col divide-y divide-border">
+            {sharedGames.map(item=><li key={item.id} className="flex flex-col gap-1.5 py-4 first:pt-0 last:pb-0 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <V2TextLink href={`/games/${item.id}`} className="font-semibold text-base">{item.title}</V2TextLink>
+                  <Chip variant="secondary">{item.genre}</Chip>
+                  <Chip variant="soft" color="accent">{item.grantType}</Chip>
+                </div>
+                <V2ActionLink href={`/games/${item.id}`} variant="secondary" size="sm">View details</V2ActionLink>
+              </div>
+              <p className="font-mono text-xs text-muted">
+                Shared by {item.ownerName}
+                {item.expiresAt?` · Expires ${new Date(item.expiresAt).toLocaleDateString()}`:''}
+              </p>
+            </li>)}
+          </ul>}
       </Card.Content>
     </Card>}
 

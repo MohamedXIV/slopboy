@@ -2,6 +2,7 @@ import {neon} from '@neondatabase/serverless';
 import {isGameUuid} from '@slopboy/catalog';
 import {encodeCatalogCursor,type CatalogPage} from './catalog-contract';
 import {LIST_PUBLIC_GAMES_SQL,READ_VISIBLE_GAME_SQL} from './catalog-queries';
+import {READ_SHARED_VISIBLE_GAME_SQL} from './game-sharing-queries';
 
 export interface CatalogGameMetadata{
   readonly id:string;readonly title:string;readonly tagline:string|null;
@@ -11,6 +12,7 @@ export interface CatalogGameMetadata{
   readonly deviceProfile:string|null;readonly revisionStatus:string|null;readonly updatedAt:string;
   readonly isOwner:boolean;
   readonly ownerKind:'platform'|'user';
+  readonly accessGrant?:'friend'|'tester'|'collaborator'|null;
 }
 type CatalogRow=Record<string,unknown>;
 
@@ -32,13 +34,16 @@ function mapRow(row:CatalogRow):CatalogGameMetadata{
     typeof row.genre!=='string'||typeof row.updated_at!=='string')
     throw new CatalogUnavailableError();
   const nullable=(value:unknown):string|null=>typeof value==='string'?value:null;
+  const grant=row.access_grant==='friend'||row.access_grant==='tester'||row.access_grant==='collaborator'
+    ?row.access_grant:null;
   return {id:row.id,title:row.title,tagline:nullable(row.tagline),
     description:nullable(row.description),genre:row.genre,
     visibility:String(row.visibility),status:String(row.status),
     revisionId:nullable(row.revision_id),engineId:nullable(row.engine_id),
     engineVersion:nullable(row.engine_version),deviceProfile:nullable(row.device_profile),revisionStatus:nullable(row.revision_status),
     updatedAt:row.updated_at,isOwner:row.is_owner===true,
-    ownerKind:row.owner_kind==='platform'?'platform':'user'};
+    ownerKind:row.owner_kind==='platform'?'platform':'user',
+    accessGrant:grant};
 }
 export async function listPublicCatalog(page:CatalogPage){
   const db=catalogDatabase();if(!db)throw new CatalogUnavailableError();
@@ -58,6 +63,8 @@ export async function readVisibleCatalogGame(id:string,subjectId:string|null):Pr
   if(!isGameUuid(id))return null;
   const db=catalogDatabase();if(!db)throw new CatalogUnavailableError();
   const rows=await db.query(READ_VISIBLE_GAME_SQL,[id,subjectId]);
-  const row=rows[0];
-  return row?mapRow(row as CatalogRow):null;
+  if(rows[0])return mapRow(rows[0] as CatalogRow);
+  if(!subjectId)return null;
+  const sharedRows=await db.query(READ_SHARED_VISIBLE_GAME_SQL,[id,subjectId]);
+  return sharedRows[0]?mapRow(sharedRows[0] as CatalogRow):null;
 }

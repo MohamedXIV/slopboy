@@ -5,6 +5,7 @@ import {currentSubject} from '../../../../lib/auth/server';
 import {readPlayableGame} from '../../../../server/playable-catalog';
 import {readVisibleCatalogGame,catalogDatabaseConfigured} from '../../../../server/catalog-data';
 import {V2ActionLink} from '../../../../components/v2/V2RouteControls';
+import GameCommunityPanel from '../../../../components/games/GameCommunityPanel';
 
 export const dynamic='force-dynamic';
 export const runtime='nodejs';
@@ -40,6 +41,7 @@ export default async function GameDetails({params}:{params:Promise<{gameId:strin
           <Chip variant="soft" color={game.visibility==='public'?'success':'accent'}>{game.visibility}</Chip>
           {game.ownerKind==='platform'&&<Chip variant="soft" color="accent">Slopboy-owned</Chip>}
           {game.isOwner&&<Chip variant="soft" color="accent">Your game</Chip>}
+          {!game.isOwner&&game.accessGrant&&<Chip variant="soft" color="accent">{`Shared · ${game.accessGrant}`}</Chip>}
         </div>
         <div>
           <Card.Title className="text-3xl font-normal tracking-tight">{game.title}</Card.Title>
@@ -60,5 +62,10 @@ export default async function GameDetails({params}:{params:Promise<{gameId:strin
         <V2ActionLink href="/library" variant="secondary" size="md">Back to cartridges</V2ActionLink>
       </Card.Footer>
     </Card>
+    <GameCommunityPanel
+      gameId={game.id}
+      isOwner={game.isOwner}
+      signedIn={Boolean(session?.emailVerified)}
+    />
   </main>;
 }

@@ -278,6 +278,11 @@ export default function V2DevicePlayer({game,managedSyncAvailable=false,saveAcco
       if(msg.key!==sessionKey.current)return;
       if(msg.type==='ready'){
         ready.current=true;trackBrowserLaunch(game.gameId);updateStatus('running');
+        fetch('/api/games/'+encodeURIComponent(game.gameId)+'/play-event',{
+          method:'POST',credentials:'same-origin',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({durationMs:0}),
+        }).catch(()=>{});
         if(bootTimer.current)clearTimeout(bootTimer.current);
         bootTimer.current=window.setTimeout(()=>setBootComplete(true),1100);
         return;
