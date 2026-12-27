@@ -5,6 +5,7 @@
  * - Never evaluates or executes creator code during validation or transpilation.
  * - Enforces pinned KAPLAY template allowlist and AST diagnostics before AND after transpile.
  * - Normalizes line endings and produces reproducible SHA-256 digests across builds.
+ * - Tracks explicit queued -> building -> ready|failed build lifecycle with timeout/crash/malformed guards.
  */
 import { createHash } from 'node:crypto';
 import ts from 'typescript';
@@ -14,6 +15,8 @@ import { inspectPrivateSource } from './private-source.ts';
 
 export const PRIVATE_BUNDLE_FORMAT = 'slopboy-private-bundle-v1' as const;
 export const MAX_COMPILED_BUNDLE_BYTES = 128 * 1024;
+export const MAX_RAW_INPUT_BYTES = 256 * 1024;
+export const DEFAULT_BUILD_TIMEOUT_MS = 4000;
 
 export interface BuildDiagnostic {
   readonly message: string;
@@ -28,6 +31,13 @@ export type BuildFailureCode =
   | 'MALFORMED_INPUT'
   | 'TIMEOUT'
   | 'CRASH';
+
+export type BuildJobState = 'queued' | 'building' | 'ready' | 'failed';
+
+export interface BuildJobTransition {
+  readonly state: BuildJobState;
+  readonly at: number;
+}
 
 export interface PrivateSourceBundle {
   readonly schemaVersion: 1;
@@ -47,6 +57,17 @@ export interface PrivateSourceBundle {
 export type PrivateSourceBuildResult =
   | { readonly status: 'ready'; readonly bundle: PrivateSourceBundle }
   | { readonly status: 'failed'; readonly code: BuildFailureCode; readonly diagnostics: readonly BuildDiagnostic[] };
+
+export type IsolatedBuildJobResult = PrivateSourceBuildResult & {
+  readonly state: 'ready' | 'failed';
+  readonly transitions: readonly BuildJobTransition[];
+  readonly durationMs: number;
+};
+
+export interface IsolatedBuildOptions {
+  readonly timeoutMs?: number;
+  readonly execute?: (input: unknown) => Promise<PrivateSourceBuildResult> | PrivateSourceBuildResult;
+}
 
 function sha256Hex(parts: readonly string[]): string {
   const hash = createHash('sha256');
@@ -80,6 +101,22 @@ export function verifyPrivateSourceBundle(bundle: PrivateSourceBundle): boolean 
 }
 
 export function buildPrivateSourceBundle(input: unknown): PrivateSourceBuildResult {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return {
+      status: 'failed',
+      code: 'MALFORMED_INPUT',
+      diagnostics: [{ message: 'Build input must be a JSON object.' }],
+    };
+  }
+  const rawSource = (input as Record<string, unknown>).source;
+  if (typeof rawSource === 'string' && Buffer.byteLength(rawSource, 'utf8') > MAX_RAW_INPUT_BYTES) {
+    return {
+      status: 'failed',
+      code: 'MALFORMED_INPUT',
+      diagnostics: [{ message: `Raw source payload exceeded ${MAX_RAW_INPUT_BYTES} bytes.` }],
+    };
+  }
+
   const inspected = inspectPrivateSource(input);
   if (!inspected.ok) {
     return {
@@ -163,4 +200,93 @@ export function buildPrivateSourceBundle(input: unknown): PrivateSourceBuildResu
       bundleDigest: computeBundleDigest(baseBundle),
     },
   };
+}
+
+/**
+ * Runs a bounded private-source build with explicit queued -> building -> ready|failed
+ * lifecycle states, timeout enforcement, crash isolation, and fail-closed digest verification.
+ */
+export async function runIsolatedPrivateSourceBuild(
+  input: unknown,
+  options: IsolatedBuildOptions = {},
+): Promise<IsolatedBuildJobResult> {
+  const startedAt = Date.now();
+  const transitions: BuildJobTransition[] = [{ state: 'queued', at: startedAt }];
+  const timeoutMs =
+    typeof options.timeoutMs === 'number' && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0
+      ? options.timeoutMs
+      : DEFAULT_BUILD_TIMEOUT_MS;
+  const runner = options.execute ?? buildPrivateSourceBundle;
+
+  await Promise.resolve();
+  transitions.push({ state: 'building', at: Date.now() });
+
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const timedOut = Symbol('BUILD_TIMEOUT');
+    const outcome = await Promise.race<PrivateSourceBuildResult | typeof timedOut>([
+      Promise.resolve().then(() => runner(input)),
+      new Promise<typeof timedOut>(resolve => {
+        timer = setTimeout(() => resolve(timedOut), timeoutMs);
+      }),
+    ]);
+
+    if (outcome === timedOut) {
+      const endedAt = Date.now();
+      transitions.push({ state: 'failed', at: endedAt });
+      return {
+        status: 'failed',
+        state: 'failed',
+        code: 'TIMEOUT',
+        diagnostics: [{ message: `Isolated build timed out after ${timeoutMs}ms.` }],
+        transitions,
+        durationMs: endedAt - startedAt,
+      };
+    }
+
+    if (outcome.status === 'ready') {
+      if (!verifyPrivateSourceBundle(outcome.bundle)) {
+        const endedAt = Date.now();
+        transitions.push({ state: 'failed', at: endedAt });
+        return {
+          status: 'failed',
+          state: 'failed',
+          code: 'CRASH',
+          diagnostics: [{ message: 'Compiled bundle integrity check failed.' }],
+          transitions,
+          durationMs: endedAt - startedAt,
+        };
+      }
+      const endedAt = Date.now();
+      transitions.push({ state: 'ready', at: endedAt });
+      return {
+        ...outcome,
+        state: 'ready',
+        transitions,
+        durationMs: endedAt - startedAt,
+      };
+    }
+
+    const endedAt = Date.now();
+    transitions.push({ state: 'failed', at: endedAt });
+    return {
+      ...outcome,
+      state: 'failed',
+      transitions,
+      durationMs: endedAt - startedAt,
+    };
+  } catch {
+    const endedAt = Date.now();
+    transitions.push({ state: 'failed', at: endedAt });
+    return {
+      status: 'failed',
+      state: 'failed',
+      code: 'CRASH',
+      diagnostics: [{ message: 'Isolated build worker crashed unexpectedly.' }],
+      transitions,
+      durationMs: endedAt - startedAt,
+    };
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
 }

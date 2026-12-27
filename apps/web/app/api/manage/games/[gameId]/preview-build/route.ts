@@ -1,6 +1,9 @@
 import {neon} from '@neondatabase/serverless';
 import {isGameUuid} from '@slopboy/catalog';
-import {buildPrivateSourceBundle, verifyPrivateSourceBundle} from '@slopboy/cartridge/isolated-builder';
+import {
+  runIsolatedPrivateSourceBuild,
+  verifyPrivateSourceBundle,
+} from '@slopboy/cartridge/isolated-builder';
 import {PRIVATE_SOURCE_TEMPLATE} from '@slopboy/cartridge/private-source-template';
 import {currentSubject} from '@/lib/auth/server';
 import {privateHeaders} from '@/server/private-source-request';
@@ -67,7 +70,7 @@ export async function GET(
     const row = rows[0];
     if (!row) return json({error: 'NOT_FOUND'}, 404);
 
-    const built = buildPrivateSourceBundle({
+    const built = await runIsolatedPrivateSourceBuild({
       engine: PRIVATE_SOURCE_TEMPLATE.id,
       version: PRIVATE_SOURCE_TEMPLATE.version,
       language: row.language,
@@ -75,16 +78,21 @@ export async function GET(
     });
 
     if (built.status !== 'ready') {
+      const httpStatus =
+        built.code === 'TIMEOUT' ? 504 : built.code === 'CRASH' ? 500 : 422;
       return json(
         {
           status: 'failed',
+          buildState: built.state,
+          transitions: built.transitions,
+          durationMs: built.durationMs,
           gameId,
           revisionId: row.revision_id,
           title: row.title,
           code: built.code,
           diagnostics: built.diagnostics,
         },
-        422,
+        httpStatus,
       );
     }
 
@@ -92,6 +100,9 @@ export async function GET(
       return json(
         {
           status: 'failed',
+          buildState: 'failed',
+          transitions: built.transitions,
+          durationMs: built.durationMs,
           gameId,
           revisionId: row.revision_id,
           title: row.title,
@@ -104,6 +115,9 @@ export async function GET(
 
     return json({
       status: 'ready',
+      buildState: built.state,
+      transitions: built.transitions,
+      durationMs: built.durationMs,
       gameId,
       revisionId: row.revision_id,
       title: row.title,
