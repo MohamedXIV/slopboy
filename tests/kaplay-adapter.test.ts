@@ -22,7 +22,13 @@ import {
   KAPLAY_ADAPTER_PROTOCOL,
   KAPLAY_SANDBOX_SCOPE,
 } from '../packages/runtime/src/kaplay-adapter.ts';
-import type { HostBridge, InputName } from '../packages/runtime/src/host-api.ts';
+import {
+  HostSession,
+  type HostAudioTone,
+  type HostBridge,
+  type InputName,
+} from '../packages/runtime/src/host-api.ts';
+import { V2_DEVICE_1000 } from '../packages/hardware/src/v2.ts';
 
 const root = resolve(import.meta.dirname, '..');
 
@@ -80,10 +86,35 @@ test('Gem Miner cartridge manifest and source validate against KAPLAY engine rul
   assert.equal(unpacked.manifest.title, 'Gem Miner');
 });
 
-test('KaplayEngineAdapter handles lifecycle, input, frame delivery and save persistence', async () => {
+test('Star Hopper second KAPLAY cartridge validates and packages deterministically', async () => {
+  const manifestRaw = await readFile(resolve(root, 'examples/kaplay-star-hopper/manifest.json'), 'utf8');
+  const gameSource = await readFile(resolve(root, 'examples/kaplay-star-hopper/src/game.ts'), 'utf8');
+
+  const { manifest: validatedManifest, engine, hardware } = validateManifestV2(JSON.parse(manifestRaw));
+
+  assert.equal(validatedManifest.title, 'Star Hopper');
+  assert.equal(engine.id, 'kaplay');
+  assert.equal(engine.version, '3001.0.19');
+  assert.equal(hardware.id, 'slopboy-1000');
+  assert.deepEqual(validatedManifest.controls, ['UP', 'DOWN', 'LEFT', 'RIGHT', 'A', 'B', 'START', 'SELECT']);
+  assert.doesNotThrow(() => validateCartridgeSource(gameSource, engine));
+
+  const pkg = packCartridgeV2({
+    manifest: validatedManifest,
+    entrypointSource: gameSource,
+    assets: [],
+  });
+
+  assert.equal(pkg.format, 'slopboy-cartridge-v2');
+  assert.ok(/^[0-9a-f]{64}$/.test(pkg.digest));
+  assert.ok(verifyCartridgeDigest(pkg));
+});
+
+test('KaplayEngineAdapter handles lifecycle, input, frame delivery, audio bridge and save persistence', async () => {
   let submittedFrame: Uint8Array | null = null;
   let savedValue: string | null = null;
   let reportedError: string | null = null;
+  const tones: HostAudioTone[] = [];
 
   const mockBridge: HostBridge = {
     display: {
@@ -105,6 +136,13 @@ test('KaplayEngineAdapter handles lifecycle, input, frame delivery and save pers
         savedValue = null;
       },
     },
+    audio: {
+      playTone(tone: HostAudioTone) {
+        tones.push(tone);
+      },
+      setMuted() {},
+      isMuted: () => false,
+    },
     diagnostics: {
       engineId: 'kaplay',
       engineVersion: '3001.0.19',
@@ -120,7 +158,7 @@ test('KaplayEngineAdapter handles lifecycle, input, frame delivery and save pers
     isPressed: (btn: InputName) => btn === 'A',
   };
 
-  const adapter = new KaplayEngineAdapter();
+  const adapter = new KaplayEngineAdapter({ minAudioIntervalMs: 0 });
   assert.equal(adapter.engineId, 'kaplay');
   assert.equal(adapter.engineVersion, '3001.0.19');
   assert.equal(adapter.protocolVersion, 1);
@@ -146,7 +184,6 @@ test('KaplayEngineAdapter handles lifecycle, input, frame delivery and save pers
   const validPixels = new Uint8Array(160 * 144);
   validPixels[10] = 2; // shade index 2
 
-  // Simulate frame message handling
   (adapter as any).handleFrameMessage({
     pixels: validPixels,
     captureMs: 1.5,
@@ -159,7 +196,35 @@ test('KaplayEngineAdapter handles lifecycle, input, frame delivery and save pers
   assert.equal(adapter.diagnostics.captureMs, 1.5);
   assert.equal(adapter.diagnostics.averageCaptureMs, 1.5);
 
+  // Test host-mediated procedural audio bridge (valid & invalid tones)
+  (adapter as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'audio',
+    key: (adapter as any)._sessionKey,
+    freq: 660,
+    durationMs: 70,
+    wave: 'square',
+    gain: 0.2,
+  });
+  assert.equal(tones.length, 1);
+  assert.equal(tones[0].freq, 660);
+  assert.equal(adapter.diagnostics.audioTones, 1);
+
+  reportedError = null;
+  (adapter as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'audio',
+    key: (adapter as any)._sessionKey,
+    freq: 99999,
+    durationMs: 70,
+    wave: 'square',
+    gain: 0.2,
+  });
+  assert.equal(tones.length, 1);
+  assert.ok((reportedError as string | null)?.includes('invalid KAPLAY audio tone'));
+
   // Test invalid frame detection
+  reportedError = null;
   const badPixels = new Uint8Array(160 * 144);
   badPixels[10] = 5; // > 3 (max indexed colors is 4, valid shades are 0..3)
   (adapter as any).handleFrameMessage({
@@ -173,16 +238,133 @@ test('KaplayEngineAdapter handles lifecycle, input, frame delivery and save pers
   (adapter as any).handleSaveMessage(JSON.stringify({ highScore: 1200 }));
   assert.equal(savedValue, JSON.stringify({ highScore: 1200 }));
 
-  // Test inputs
+  // Test inputs, pause/resume, restart and dispose
   adapter.setInput(['LEFT', 'A']);
-
-  // Test pause and resume
   adapter.pause();
   adapter.resume();
   adapter.restart();
-
-  // Test dispose
   adapter.dispose();
+});
+
+test('Multiple concurrent KAPLAY HostSessions remain isolated and respect mute/dispose', async () => {
+  const framesA: number[] = [];
+  const framesB: number[] = [];
+  const tonesA: HostAudioTone[] = [];
+  const tonesB: HostAudioTone[] = [];
+
+  const adapterA = new KaplayEngineAdapter({ minAudioIntervalMs: 0 });
+  const adapterB = new KaplayEngineAdapter({ minAudioIntervalMs: 0 });
+
+  const sessionA = new HostSession({
+    gameId: '39b1f7c2-9a4d-45e8-b8c1-6204d9c3a810',
+    revisionId: 'c8d9e0f1-2345-4678-9012-345678abcdef',
+    hardware: V2_DEVICE_1000,
+    adapter: adapterA,
+    onFrame: pixels => framesA.push(pixels[0]),
+    onTone: tone => tonesA.push(tone),
+  });
+  const sessionB = new HostSession({
+    gameId: '7a4e2c18-5f3b-4d90-a612-8b3d1e4f9c20',
+    revisionId: 'd1e2f3a4-5678-49ab-8cde-0123456789ab',
+    hardware: V2_DEVICE_1000,
+    adapter: adapterB,
+    muted: true,
+    onFrame: pixels => framesB.push(pixels[0]),
+    onTone: tone => tonesB.push(tone),
+  });
+
+  await sessionA.init();
+  await sessionB.init();
+  await sessionA.start();
+  await sessionB.start();
+
+  const keyA = (adapterA as any)._sessionKey as string;
+  const keyB = (adapterB as any)._sessionKey as string;
+  assert.notEqual(keyA, keyB);
+
+  for (const [adapter, key] of [[adapterA, keyA], [adapterB, keyB]] as const) {
+    (adapter as any).handleSandboxMessage({ scope: KAPLAY_SANDBOX_SCOPE, type: 'boot' });
+    (adapter as any).handleSandboxMessage({
+      scope: KAPLAY_SANDBOX_SCOPE,
+      type: 'ready',
+      key,
+      opaque: true,
+      webgl: true,
+      dimensions: [160, 144],
+    });
+  }
+
+  // Forged message using session A key must be ignored by session B
+  const pixelsA = new Uint8Array(160 * 144);
+  pixelsA[0] = 1;
+  (adapterB as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'frame',
+    key: keyA,
+    pixels: pixelsA,
+    captureMs: 1,
+  });
+  assert.equal(framesB.length, 0);
+
+  // Legitimate frames and audio stay isolated per session
+  (adapterA as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'frame',
+    key: keyA,
+    pixels: pixelsA,
+    captureMs: 1,
+  });
+  (adapterA as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'audio',
+    key: keyA,
+    freq: 440,
+    durationMs: 60,
+    wave: 'triangle',
+    gain: 0.15,
+  });
+  (adapterB as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'audio',
+    key: keyB,
+    freq: 880,
+    durationMs: 60,
+    wave: 'square',
+    gain: 0.15,
+  });
+
+  assert.deepEqual(framesA, [1]);
+  assert.equal(tonesA.length, 1);
+  assert.equal(tonesB.length, 0); // Session B is muted
+
+  // Disposing session A leaves session B healthy and unaffected
+  await sessionA.dispose();
+  assert.equal(sessionA.state, 'disposed');
+  assert.equal(sessionB.state, 'running');
+
+  sessionB.setMuted(false);
+  const pixelsB = new Uint8Array(160 * 144);
+  pixelsB[0] = 3;
+  (adapterB as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'frame',
+    key: keyB,
+    pixels: pixelsB,
+    captureMs: 1,
+  });
+  (adapterB as any).handleSandboxMessage({
+    scope: KAPLAY_SANDBOX_SCOPE,
+    type: 'audio',
+    key: keyB,
+    freq: 520,
+    durationMs: 50,
+    wave: 'sine',
+    gain: 0.12,
+  });
+  assert.deepEqual(framesB, [3]);
+  assert.equal(tonesB.length, 1);
+
+  await sessionB.dispose();
 });
 
 test('KAPLAY compositor remains fully visible but does not overlay the presentation', async () => {

@@ -6,6 +6,7 @@
  * - Secure opaque-origin iframe sandbox with strict CSP (default-src 'none', connect-src 'none').
  * - Boot & frame watchdog timers with fail-closed termination for hung/infinite-loop cartridges.
  * - Save budget (8 KiB UTF-8, no null bytes) and rate-limiting against storage flood attacks.
+ * - Host-mediated procedural audio bridge with strict bounds and rate-limiting (media-src stays 'none').
  * - Consecutive invalid-frame kill switch to stop malformed/spoofed frame floods.
  * - Host-mediated input forwarding (allowlisted UP, DOWN, LEFT, RIGHT, A, B, START, SELECT).
  * - Output frame quantization: 160x144 logical resolution and 4 indexed colors.
@@ -14,7 +15,13 @@
  * - Explicit experimental status per ADR-004 until renderer isolation is fully proven.
  */
 
-import type { EngineAdapter, HostBridge, InputName } from './host-api.ts';
+import {
+  VALID_AUDIO_WAVES,
+  type AudioWave,
+  type EngineAdapter,
+  type HostBridge,
+  type InputName,
+} from './host-api.ts';
 import { validateFrame } from './protocol.ts';
 
 export const KAPLAY_ENGINE_ID = 'kaplay';
@@ -27,6 +34,13 @@ export const KAPLAY_DEFAULT_BOOT_TIMEOUT_MS = 5000;
 export const KAPLAY_DEFAULT_FRAME_TIMEOUT_MS = 2500;
 export const KAPLAY_DEFAULT_MIN_SAVE_INTERVAL_MS = 250;
 export const KAPLAY_DEFAULT_MAX_INVALID_FRAMES = 5;
+
+export const KAPLAY_MIN_AUDIO_FREQ_HZ = 80;
+export const KAPLAY_MAX_AUDIO_FREQ_HZ = 4000;
+export const KAPLAY_MIN_AUDIO_DURATION_MS = 10;
+export const KAPLAY_MAX_AUDIO_DURATION_MS = 1500;
+export const KAPLAY_MAX_AUDIO_GAIN = 0.5;
+export const KAPLAY_DEFAULT_MIN_AUDIO_INTERVAL_MS = 25;
 
 const ALLOWED_INPUTS: ReadonlySet<InputName> = new Set<InputName>([
   'UP',
@@ -63,6 +77,7 @@ export interface KaplayDiagnostics {
   readonly framesDelivered: number;
   readonly averageCaptureMs: number;
   readonly invalidFrames: number;
+  readonly audioTones: number;
   readonly terminated: boolean;
 }
 
@@ -79,6 +94,8 @@ export interface KaplayAdapterOptions {
   readonly frameTimeoutMs?: number;
   /** Minimum interval between accepted save writes to prevent storage flood attacks. */
   readonly minSaveIntervalMs?: number;
+  /** Minimum interval between accepted procedural audio tones to prevent audio flood DoS. */
+  readonly minAudioIntervalMs?: number;
   /** Maximum consecutive invalid frames before terminating a misbehaving cartridge. */
   readonly maxInvalidFrames?: number;
 }
@@ -101,7 +118,9 @@ export class KaplayEngineAdapter implements EngineAdapter {
   private _totalFrames = 0;
   private _invalidFrames = 0;
   private _consecutiveInvalidFrames = 0;
+  private _audioTones = 0;
   private _lastSaveAtMs = -Infinity;
+  private _lastAudioAtMs = -Infinity;
   private _gameTicks = 0;
   private _lastCaptureMs = 0;
   private _isOpaque = false;
@@ -121,6 +140,7 @@ export class KaplayEngineAdapter implements EngineAdapter {
       framesDelivered: this._totalFrames,
       averageCaptureMs: this._totalFrames > 0 ? this._totalCaptureMs / this._totalFrames : 0,
       invalidFrames: this._invalidFrames,
+      audioTones: this._audioTones,
       terminated: this._terminated,
     };
   }
@@ -131,7 +151,9 @@ export class KaplayEngineAdapter implements EngineAdapter {
     this._booted = false;
     this._terminated = false;
     this._consecutiveInvalidFrames = 0;
+    this._audioTones = 0;
     this._lastSaveAtMs = -Infinity;
+    this._lastAudioAtMs = -Infinity;
 
     // If running in browser environment with DOM
     if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -292,6 +314,11 @@ export class KaplayEngineAdapter implements EngineAdapter {
       return;
     }
 
+    if (payload.type === 'audio' && this._running) {
+      this.handleAudioMessage(payload);
+      return;
+    }
+
     if (payload.type === 'error') {
       this.terminate(String(payload.reason || 'KAPLAY sandbox error').slice(0, 160));
     }
@@ -373,6 +400,45 @@ export class KaplayEngineAdapter implements EngineAdapter {
     this._host.save.save(value).catch(err => {
       this._host?.diagnostics.reportError(err);
     });
+  }
+
+  private handleAudioMessage(msg: Record<string, unknown>): void {
+    if (!this._host || this._terminated || !this._isOpaque) return;
+    const freq = msg.freq;
+    const durationMs = msg.durationMs;
+    const wave = (msg.wave ?? 'square') as AudioWave;
+    const gain = msg.gain ?? 0.2;
+
+    if (
+      typeof freq !== 'number' ||
+      !Number.isFinite(freq) ||
+      freq < KAPLAY_MIN_AUDIO_FREQ_HZ ||
+      freq > KAPLAY_MAX_AUDIO_FREQ_HZ ||
+      typeof durationMs !== 'number' ||
+      !Number.isFinite(durationMs) ||
+      durationMs < KAPLAY_MIN_AUDIO_DURATION_MS ||
+      durationMs > KAPLAY_MAX_AUDIO_DURATION_MS ||
+      typeof wave !== 'string' ||
+      !VALID_AUDIO_WAVES.has(wave) ||
+      typeof gain !== 'number' ||
+      !Number.isFinite(gain) ||
+      gain <= 0 ||
+      gain > KAPLAY_MAX_AUDIO_GAIN
+    ) {
+      this._host.diagnostics.reportError('Rejected invalid KAPLAY audio tone');
+      return;
+    }
+
+    const now = Date.now();
+    const minInterval = this._options.minAudioIntervalMs ?? KAPLAY_DEFAULT_MIN_AUDIO_INTERVAL_MS;
+    if (now - this._lastAudioAtMs < minInterval) {
+      return;
+    }
+    this._lastAudioAtMs = now;
+    this._audioTones++;
+
+    this._host.audio?.playTone({ freq, durationMs, wave, gain });
+    this._options.onDiagnostics?.(this.diagnostics);
   }
 
   private postToIframe(type: string, extra: Record<string, unknown> = {}): void {

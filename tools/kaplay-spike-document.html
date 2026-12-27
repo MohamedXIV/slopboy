@@ -10,6 +10,7 @@ const engineSource = __KAPLAY_ENGINE_SOURCE__;
 const cartridgeSource = __SLOPBOY_CARTRIDGE_SOURCE__;
 const scope = "slopboy-v2-kaplay-spike";
 const allowedButtons = new Set(["UP","DOWN","LEFT","RIGHT","A","B","START","SELECT"]);
+const allowedWaves = new Set(["square","triangle","sine","sawtooth"]);
 const width = 160, height = 144, shades = 4;
 const canvas = document.getElementById("game");
 const captureCanvas = document.createElement("canvas");
@@ -98,6 +99,16 @@ window.addEventListener("message", async event => {
           erase: () => {
             storedSave = null;
             post("save", { value: null });
+          }
+        },
+        audio: {
+          playTone: (freq, durationMs = 80, wave = "square", gain = 0.2) => {
+            if (state !== "running") return;
+            if (typeof freq !== "number" || !Number.isFinite(freq) || freq < 80 || freq > 4000) return;
+            if (typeof durationMs !== "number" || !Number.isFinite(durationMs) || durationMs < 10 || durationMs > 1500) return;
+            if (typeof wave !== "string" || !allowedWaves.has(wave)) return;
+            if (typeof gain !== "number" || !Number.isFinite(gain) || gain <= 0 || gain > 0.5) return;
+            post("audio", { freq, durationMs, wave, gain });
           }
         }
       };

@@ -50,30 +50,32 @@ export async function buildKaplaySpike(): Promise<{bytes:number; codeBytes:numbe
   await writeFile(output, html, "utf8");
   return {bytes:Buffer.byteLength(html), codeBytes, runtimeBytes, sha256:createHash("sha256").update(html).digest("hex")};
 }
-async function buildGemMiner(): Promise<void> {
-  // This is a vetted, bundled local example, not a user-upload compiler.
+
+async function buildVettedKaplayExample(exampleDir: string, outputFile: string, label: string): Promise<void> {
+  // Vetted, bundled local examples only — never a user-upload compiler.
   const [manifestText, source, shell, engine] = await Promise.all([
-    readFile(resolve(root, "examples/kaplay-gem-miner/manifest.json"), "utf8"),
-    readFile(resolve(root, "examples/kaplay-gem-miner/src/game.ts"), "utf8"),
+    readFile(resolve(root, exampleDir, "manifest.json"), "utf8"),
+    readFile(resolve(root, exampleDir, "src/game.ts"), "utf8"),
     readFile(resolve(root, "tools/kaplay-spike-document.html"), "utf8"),
     readFile(resolve(root, "node_modules/kaplay/dist/kaplay.mjs"), "utf8")
   ]);
   const { engine: descriptor } = validateManifestV2(JSON.parse(manifestText));
-  if (descriptor.id !== "kaplay" || descriptor.version !== engineVersion) throw Error("Unexpected Gem Miner engine");
+  if (descriptor.id !== "kaplay" || descriptor.version !== engineVersion) throw Error(`Unexpected ${label} engine`);
   validateCartridgeSource(source, descriptor);
-  const output = ts.transpileModule(source, {
+  const transpiled = ts.transpileModule(source, {
     fileName: "game.ts",
     compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022, verbatimModuleSyntax: false }
   }).outputText;
-  if (/\bfrom\s*["']|\bimport\s*\(/.test(output)) throw Error("Gem Miner output contains unresolved imports");
+  if (/\bfrom\s*["']|\bimport\s*\(/.test(transpiled)) throw Error(`${label} output contains unresolved imports`);
   const html = shell
     .replace("__KAPLAY_ENGINE_SOURCE__", () => literal(engine))
-    .replace("__SLOPBOY_CARTRIDGE_SOURCE__", () => literal(output));
-  if (Buffer.byteLength(html) > 8 * 1024 * 1024) throw Error("Gem Miner sandbox exceeds size limit");
-  const path = resolve(root, "apps/web/public/v2/kaplay-gem-miner.html");
+    .replace("__SLOPBOY_CARTRIDGE_SOURCE__", () => literal(transpiled));
+  if (Buffer.byteLength(html) > 8 * 1024 * 1024) throw Error(`${label} sandbox exceeds size limit`);
+  const path = resolve(root, outputFile);
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, html, "utf8");
 }
+
 async function buildKaplayRuntimeShell(): Promise<void> {
   const [shell, engine] = await Promise.all([
     readFile(resolve(root, "tools/kaplay-spike-document.html"), "utf8"),
@@ -88,6 +90,12 @@ async function buildKaplayRuntimeShell(): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, html, "utf8");
 }
-Promise.all([buildKaplaySpike(), buildGemMiner(), buildKaplayRuntimeShell()])
+
+Promise.all([
+  buildKaplaySpike(),
+  buildVettedKaplayExample("examples/kaplay-gem-miner", "apps/web/public/v2/kaplay-gem-miner.html", "Gem Miner"),
+  buildVettedKaplayExample("examples/kaplay-star-hopper", "apps/web/public/v2/kaplay-star-hopper.html", "Star Hopper"),
+  buildKaplayRuntimeShell(),
+])
   .then(([meta]) => console.log("KAPLAY pinned sandboxes", meta))
   .catch(error => {console.error(error); process.exitCode = 1;});
