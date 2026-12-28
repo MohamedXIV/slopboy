@@ -1,4 +1,5 @@
 import {inspectPrivateSource, PRIVATE_SOURCE_TEMPLATE} from '../../../packages/cartridge/src/private-source.ts';
+import {UUID_PATTERN} from '../../../packages/cartridge/src/manifest-v2.ts';
 import {getV2HardwareProfile, V2_DEVICE_1000} from '../../../packages/hardware/src/v2.ts';
 import type {DraftSaveRequest, DraftSaveReceipt} from '../../../packages/mcp/src/index.ts';
 import {parseGameMetadata} from './game-management-contract.ts';
@@ -20,16 +21,20 @@ export function createMcpDraftWriter(resolveCreator: ResolveVerifiedCreator, exe
           profile.revision !== draft.deviceRevision || profile.revision !== V2_DEVICE_1000.revision ||
           draft.engineId !== PRIVATE_SOURCE_TEMPLATE.id || draft.engineVersion !== PRIVATE_SOURCE_TEMPLATE.version)
         return {ok: false, error: 'VALIDATION_FAILED'};
+      const targetGameId = draft.gameId ?? null;
+      if (targetGameId !== null && !UUID_PATTERN.test(targetGameId)) {
+        return {ok: false, error: 'INVALID_METADATA'};
+      }
       // Match the dashboard's canonical metadata and source validator.
-      const metadata = parseGameMetadata({title: draft.title, genre: 'Other'});
-      if (!metadata) return {ok: false, error: 'INVALID_METADATA'};
+      const metadata = targetGameId === null ? parseGameMetadata({title: draft.title, genre: 'Other'}) : null;
+      if (targetGameId === null && !metadata) return {ok: false, error: 'INVALID_METADATA'};
       const content = inspectPrivateSource({
         engine: draft.engineId, version: draft.engineVersion,
         language: draft.language, source: draft.sourceCode,
       });
       if (!content.ok) return {ok: false, error: 'VALIDATION_FAILED'};
       const saved = await saveValidatedPrivateSource({
-        actor, gameId: null, metadata, submission: draft.submissionId,
+        actor, gameId: targetGameId, metadata, submission: draft.submissionId,
         content: {...content, manifest: {...content.manifest, deviceRevision: profile.revision}},
       }, execute);
       if ((saved.status === 201 || saved.status === 200) &&
