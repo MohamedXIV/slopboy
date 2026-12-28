@@ -6,6 +6,14 @@ export interface GemMinerHostContext {
     save(value: string): void;
     erase(): void;
   };
+  audio?: {
+    playTone(
+      freq: number,
+      durationMs?: number,
+      wave?: 'square' | 'triangle' | 'sine' | 'sawtooth',
+      gain?: number,
+    ): void;
+  };
 }
 
 export default function createGemMiner(kInit: typeof kaplay, canvas: HTMLCanvasElement, host?: GemMinerHostContext) {
@@ -84,6 +92,7 @@ export default function createGemMiner(kInit: typeof kaplay, canvas: HTMLCanvasE
         score += 100;
         gem.pos.x = 20 + Math.random() * 120;
         gem.pos.y = 20 + Math.random() * 90;
+        host?.audio?.playTone(660, 70, 'square', 0.18);
 
         if (score > highScore && host?.storage) {
           highScore = score;

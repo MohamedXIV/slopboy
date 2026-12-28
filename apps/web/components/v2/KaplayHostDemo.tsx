@@ -3,19 +3,36 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { V2_DEVICE_1000, V2_LCD_PALETTES, type V2PaletteId } from '@slopboy/hardware/v2';
 import { rasterizeFrame } from '@slopboy/runtime/protocol';
-import { HostSession, type InputName } from '@slopboy/runtime/host-api';
+import { HostSession, type HostAudioTone, type InputName } from '@slopboy/runtime/host-api';
 import { KaplayEngineAdapter, type KaplayDiagnostics } from '@slopboy/runtime/kaplay-adapter';
 import { browserSaveDriver } from '@slopboy/runtime/save-store';
 import './kaplay-host.css';
 
-// Exact immutable identifiers from the checked-in vetted example manifest.
+// Exact immutable identifiers from the checked-in vetted example manifests.
 // These are not public catalog entries and no untrusted source is accepted.
-const GAME_ID = '39b1f7c2-9a4d-45e8-b8c1-6204d9c3a810';
-const REVISION_ID = 'c8d9e0f1-2345-4678-9012-345678abcdef';
+const VETTED_CARTRIDGES = [
+  {
+    id: 'gem-miner',
+    title: 'Gem Miner',
+    gameId: '39b1f7c2-9a4d-45e8-b8c1-6204d9c3a810',
+    revisionId: 'c8d9e0f1-2345-4678-9012-345678abcdef',
+    sandboxUrl: '/v2/kaplay-gem-miner.html',
+  },
+  {
+    id: 'star-hopper',
+    title: 'Star Hopper',
+    gameId: '7a4e2c18-5f3b-4d90-a612-8b3d1e4f9c20',
+    revisionId: 'd1e2f3a4-5678-49ab-8cde-0123456789ab',
+    sandboxUrl: '/v2/kaplay-star-hopper.html',
+  },
+] as const;
+
+type CartridgeKey = (typeof VETTED_CARTRIDGES)[number]['id'];
+
 const KEYS: Record<string, InputName> = {
   ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT',
   KeyW: 'UP', KeyS: 'DOWN', KeyA: 'LEFT', KeyD: 'RIGHT',
-  Space: 'A', KeyZ: 'A', KeyX: 'B', Enter: 'START',
+  Space: 'A', KeyZ: 'A', KeyX: 'B', Enter: 'START', Backspace: 'SELECT',
 };
 const CONTROLS: readonly InputName[] = ['UP', 'LEFT', 'RIGHT', 'DOWN', 'A', 'B', 'START', 'SELECT'];
 
@@ -23,16 +40,44 @@ export default function KaplayHostDemo() {
   const sandbox = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const session = useRef<HostSession | null>(null);
+  const audioCtx = useRef<AudioContext | null>(null);
   const held = useRef(new Set<InputName>());
   const lastFrame = useRef<Uint8Array | null>(null);
   const paletteRef = useRef<V2PaletteId>('moss');
+  const [cartridgeId, setCartridgeId] = useState<CartridgeKey>('gem-miner');
   const [palette, setPalette] = useState<V2PaletteId>('moss');
+  const [muted, setMuted] = useState(false);
   const [state, setState] = useState('booting');
   const [error, setError] = useState('');
   const [frames, setFrames] = useState(0);
   const [presentFps, setPresentFps] = useState(0);
   const fpsWindow = useRef({ time: 0, frames: 0 });
   const [diagnostics, setDiagnostics] = useState<KaplayDiagnostics | null>(null);
+
+  const activeCartridge = VETTED_CARTRIDGES.find(c => c.id === cartridgeId) ?? VETTED_CARTRIDGES[0];
+
+  const playHostTone = useCallback((tone: HostAudioTone) => {
+    if (typeof window === 'undefined') return;
+    const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return;
+    try {
+      if (!audioCtx.current) audioCtx.current = new Ctor();
+      const ctx = audioCtx.current;
+      if (ctx.state === 'suspended') void ctx.resume();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = tone.wave;
+      osc.frequency.setValueAtTime(tone.freq, ctx.currentTime);
+      gain.gain.setValueAtTime(tone.gain, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + tone.durationMs / 1000);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + tone.durationMs / 1000);
+    } catch {
+      // Ignore audio autoplay blocks until user gesture
+    }
+  }, []);
 
   const paint = useCallback((pixels: Uint8Array) => {
     const ctx = canvas.current?.getContext('2d', { alpha: false });
@@ -48,12 +93,17 @@ export default function KaplayHostDemo() {
   }, [palette, paint]);
 
   useEffect(() => {
+    session.current?.setMuted(muted);
+  }, [muted]);
+
+  useEffect(() => {
     const target = sandbox.current;
     if (!target) return;
     let live = true;
+    fpsWindow.current = { time: 0, frames: 0 };
     const adapter = new KaplayEngineAdapter({
       container: target,
-      sandboxUrl: '/v2/kaplay-gem-miner.html',
+      sandboxUrl: activeCartridge.sandboxUrl,
       onDiagnostics: metric => {
         if (!live) return;
         if (metric.framesDelivered % 5 === 0) {
@@ -70,15 +120,17 @@ export default function KaplayHostDemo() {
       },
     });
     const host = new HostSession({
-      gameId: GAME_ID,
-      revisionId: REVISION_ID,
+      gameId: activeCartridge.gameId,
+      revisionId: activeCartridge.revisionId,
       hardware: V2_DEVICE_1000,
       adapter,
       saveDriver: browserSaveDriver,
+      muted,
       onFrame: pixels => {
         lastFrame.current = new Uint8Array(pixels);
         paint(pixels);
       },
+      onTone: playHostTone,
       onStateChange: next => { if (live) setState(next); },
       onError: e => { if (live) setError(e.message); },
     });
@@ -98,7 +150,7 @@ export default function KaplayHostDemo() {
       session.current = null;
       void host.dispose();
     };
-  }, [paint]);
+  }, [activeCartridge, paint, playHostTone]);
 
   const syncButtons = useCallback(() => session.current?.setButtons([...held.current]), []);
   const press = useCallback((key: InputName) => {
@@ -153,11 +205,19 @@ export default function KaplayHostDemo() {
     if (host?.state === 'running') host.pause();
     else if (host?.state === 'paused') host.resume();
   };
+  const switchCartridge = (nextId: CartridgeKey) => {
+    setError('');
+    setFrames(0);
+    setPresentFps(0);
+    setDiagnostics(null);
+    setState('booting');
+    setCartridgeId(nextId);
+  };
 
   return <main className="kaplay-host-lab">
     <header className="kaplay-host-header">
       <span className="kaplay-host-eyebrow">SLOPBOY ENGINE LAB · KAPLAY 3001.0.19</span>
-      <h1>Gem Miner</h1>
+      <h1>{activeCartridge.title}</h1>
       <p>HostSession + isolated KAPLAY renderer. This is a vetted local cartridge test, not public game publishing.</p>
     </header>
 
@@ -165,7 +225,7 @@ export default function KaplayHostDemo() {
       <div className="kaplay-host-stage">
         <span className="kaplay-host-screen-label">DEVICE DISPLAY <small>160 × 144 · 4 indexed shades</small></span>
         <div className="kaplay-host-display">
-          <canvas ref={canvas} width={160} height={144} role="img" aria-label="Gem Miner indexed-color display" />
+          <canvas ref={canvas} width={160} height={144} role="img" aria-label={`${activeCartridge.title} indexed-color display`} />
         </div>
         <p className="kaplay-host-help">This is the only player-facing image. Pixel-perfect output without a ghost overlay.</p>
       </div>
@@ -177,7 +237,7 @@ export default function KaplayHostDemo() {
     </section>
 
     <section className="kaplay-host-panel" aria-label="Game controls">
-      <h2>Controls <small>Keyboard: WASD / arrows · A: Space/Z</small></h2>
+      <h2>Controls <small>Keyboard: WASD / arrows · A: Space/Z · B: X</small></h2>
       <div className="kaplay-host-controls">
         {CONTROLS.map(key => <button key={key} type="button" aria-label={key + ' button'}
           onPointerDown={downPointer(key)} onPointerUp={upPointer(key)}
@@ -185,8 +245,16 @@ export default function KaplayHostDemo() {
           className="kaplay-host-key">{key}</button>)}
       </div>
       <div className="kaplay-host-toolbar">
+        <label className="kaplay-host-palette">Cartridge
+          <select value={cartridgeId} onChange={e => switchCartridge(e.target.value as CartridgeKey)}>
+            {VETTED_CARTRIDGES.map(cart => <option key={cart.id} value={cart.id}>{cart.title}</option>)}
+          </select>
+        </label>
         <button type="button" onClick={togglePause} className="kaplay-host-action">Pause / Resume</button>
         <button type="button" onClick={restart} className="kaplay-host-action">Restart</button>
+        <button type="button" onClick={() => setMuted(prev => !prev)} className="kaplay-host-action">
+          {muted ? 'Unmute audio' : 'Mute audio'}
+        </button>
         <label className="kaplay-host-palette">LCD palette
           <select value={palette} onChange={e => setPalette(e.target.value as V2PaletteId)}>
             {Object.entries(V2_LCD_PALETTES).map(([key, value]) => <option key={key} value={key}>{value.name}</option>)}
@@ -203,6 +271,7 @@ export default function KaplayHostDemo() {
         <div><dt>Presentation FPS</dt><dd data-testid="kaplay-host-fps">{presentFps || '—'}</dd></div>
         <div><dt>Opaque origin</dt><dd>{String(diagnostics?.opaque ?? false)}</dd></div>
         <div><dt>WebGL</dt><dd>{String(diagnostics?.webgl ?? false)}</dd></div>
+        <div><dt>Audio tones</dt><dd>{diagnostics?.audioTones ?? 0}</dd></div>
         <div><dt>Average capture</dt><dd>{diagnostics?.averageCaptureMs.toFixed(2) ?? '—'} ms</dd></div>
       </dl>
       {error && <p role="alert" className="kaplay-host-error">{error}</p>}

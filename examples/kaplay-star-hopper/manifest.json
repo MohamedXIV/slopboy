@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "gameId": "7a4e2c18-5f3b-4d90-a612-8b3d1e4f9c20",
+  "revisionId": "d1e2f3a4-5678-49ab-8cde-0123456789ab",
+  "title": "Star Hopper",
+  "deviceProfile": "slopboy-1000",
+  "engine": {
+    "id": "kaplay",
+    "version": "3001.0.19",
+    "adapterProtocol": 1
+  },
+  "entrypoint": "src/game.ts",
+  "assets": [],
+  "controls": ["UP", "DOWN", "LEFT", "RIGHT", "A", "B", "START", "SELECT"]
+}

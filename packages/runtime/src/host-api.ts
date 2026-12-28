@@ -5,6 +5,7 @@
  * - Clean lifecycle: create -> init -> start -> pause/resume -> restart -> dispose.
  * - Host-mediated input handling without direct DOM/window leakage.
  * - Host-mediated guest save/load storage integrated with UUID-based envelopes.
+ * - Host-mediated procedural audio bridge without weakening sandbox CSP.
  * - Display-only device constraints: logical resolution, aspect ratio, indexed colors.
  * - Strict frame validation and diagnostics.
  * - Reusable for KAPLAY, Phaser, Pixi, and Pixel-V1 adapters.
@@ -15,8 +16,7 @@ import {
   type SaveDriver,
   createGameSaveService,
 } from './save-store.ts';
-import type { V2HardwareProfile, V2Button } from '../../hardware/src/v2.ts';
-import { SLOPBOY_1000 } from '../../hardware/src/index.ts';
+import type { V2HardwareProfile } from '../../hardware/src/v2.ts';
 
 export type HostLifecycleState =
   | 'uninitialized'
@@ -34,6 +34,25 @@ export type InputName = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT' | 'A' | 'B' | 'START' |
 export const VALID_INPUTS: ReadonlySet<InputName> = new Set([
   'UP', 'DOWN', 'LEFT', 'RIGHT', 'A', 'B', 'START', 'SELECT'
 ]);
+
+export type AudioWave = 'square' | 'triangle' | 'sine' | 'sawtooth';
+
+export const VALID_AUDIO_WAVES: ReadonlySet<AudioWave> = new Set([
+  'square', 'triangle', 'sine', 'sawtooth',
+]);
+
+export interface HostAudioTone {
+  readonly freq: number;
+  readonly durationMs: number;
+  readonly wave: AudioWave;
+  readonly gain: number;
+}
+
+export interface HostAudioBridge {
+  playTone(tone: HostAudioTone): void;
+  setMuted(muted: boolean): void;
+  isMuted(): boolean;
+}
 
 export interface HostDisplayBridge {
   readonly width: number;
@@ -60,6 +79,7 @@ export interface HostDiagnosticsBridge {
 export interface HostBridge {
   readonly display: HostDisplayBridge;
   readonly save: HostSaveBridge;
+  readonly audio?: HostAudioBridge;
   readonly diagnostics: HostDiagnosticsBridge;
   getInput(): ReadonlySet<InputName>;
   isDown(button: InputName): boolean;
@@ -85,6 +105,7 @@ export interface HostSessionMetrics {
   lastFrameTimestamp: number;
   inputTransitions: number;
   saveOperations: number;
+  audioTones: number;
   stateTransitions: number;
 }
 
@@ -104,7 +125,9 @@ export interface HostSessionOptions {
   readonly hardware: V2HardwareProfile;
   readonly adapter: EngineAdapter;
   readonly saveDriver?: SaveDriver;
+  readonly muted?: boolean;
   readonly onFrame?: (pixels: Uint8Array) => void;
+  readonly onTone?: (tone: HostAudioTone) => void;
   readonly onStateChange?: (state: HostLifecycleState, detail?: string) => void;
   readonly onError?: (error: Error) => void;
 }
@@ -121,9 +144,11 @@ export class HostSession {
   readonly adapter: EngineAdapter;
 
   private _state: HostLifecycleState = 'created';
+  private _muted: boolean;
   private _downButtons = new Set<InputName>();
   private _pressedButtons = new Set<InputName>();
   private readonly _onFrame?: (pixels: Uint8Array) => void;
+  private readonly _onTone?: (tone: HostAudioTone) => void;
   private readonly _onStateChange?: (state: HostLifecycleState, detail?: string) => void;
   private readonly _onError?: (error: Error) => void;
   private readonly _saveService: { read(): Promise<string | null>; write(value: string | null): Promise<void> };
@@ -133,6 +158,7 @@ export class HostSession {
     lastFrameTimestamp: 0,
     inputTransitions: 0,
     saveOperations: 0,
+    audioTones: 0,
     stateTransitions: 0,
   };
 
@@ -142,7 +168,9 @@ export class HostSession {
     this.legacySlug = options.legacySlug;
     this.hardware = options.hardware;
     this.adapter = options.adapter;
+    this._muted = options.muted ?? false;
     this._onFrame = options.onFrame;
+    this._onTone = options.onTone;
     this._onStateChange = options.onStateChange;
     this._onError = options.onError;
 
@@ -175,6 +203,14 @@ export class HostSession {
 
   get metrics(): Readonly<HostSessionMetrics> {
     return { ...this._metrics };
+  }
+
+  isMuted(): boolean {
+    return this._muted;
+  }
+
+  setMuted(muted: boolean): void {
+    this._muted = Boolean(muted);
   }
 
   private setState(newState: HostLifecycleState, detail?: string): void {
@@ -212,6 +248,15 @@ export class HostSession {
           this._metrics.saveOperations++;
           return this._saveService.write(null);
         },
+      },
+      audio: {
+        playTone: (tone: HostAudioTone) => {
+          if (this._state !== 'running' || this._muted) return;
+          this._metrics.audioTones++;
+          this._onTone?.(tone);
+        },
+        setMuted: (muted: boolean) => this.setMuted(muted),
+        isMuted: () => this._muted,
       },
       diagnostics: {
         engineId: this.adapter.engineId,
