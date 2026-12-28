@@ -1,9 +1,10 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
-import {Button,Chip,Switch} from '@heroui/react';
+import {Alert,Button,Chip,Switch} from '@heroui/react';
 import {browserSaveDriver} from '@slopboy/runtime/save-store';
 import {createCloudSyncIntent,getCloudSyncDeviceId,SYNC_CYCLE_MS,type SyncScope,type SyncLane} from '@slopboy/runtime/cloud-sync-intent';
 import type {createSlotSaveStore} from '@slopboy/runtime/save-slots';
+import {classifySyncStatus} from '@/lib/cloud-save-ux';
 import {runManagedSyncCycle} from './managed-sync-worker';
 import {nextPinnedCandidate} from './pinned-sync-candidate';
 import {playSaveUiSound} from './save-ui-sfx';
@@ -17,6 +18,7 @@ const STATUS:Record<string,string>={disabled:'Off',offline:'Offline — local sa
 
 export function useManagedSync(available:boolean,gameId:string,hardwareId:string,hardwareVersion:string,store:Store|null,accountId:string|null,lane:SyncLane='auto'){
   const [context,setContext]=useState<Context|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+  const [statusKey,setStatusKey]=useState<string|null>(null);
   const [confirm,setConfirm]=useState(false);
   const live=useRef<AbortController|null>(null);
   useEffect(()=>{
@@ -28,7 +30,10 @@ export function useManagedSync(available:boolean,gameId:string,hardwareId:string
         const deviceId=await getCloudSyncDeviceId(browserSaveDriver);
         const scope:SyncScope={accountId:verifiedAccount,deviceId,gameId,hardwareId,hardwareVersion};
         const intent=createCloudSyncIntent(browserSaveDriver,scope,Date.now,lane),status=await intent.status();
-        if(!controller.signal.aborted)setContext({scope,intent,generation:status.generation,pending:status.pending});
+        if(!controller.signal.aborted){
+          setContext({scope,intent,generation:status.generation,pending:status.pending});
+          setStatusKey(status.generation?(status.pending?'pending':'idle'):'disabled');
+        }
       }catch{/* Guest, offline and unavailable storage must not block local play. */}
     }
     void discover();
@@ -48,6 +53,7 @@ export function useManagedSync(available:boolean,gameId:string,hardwareId:string
           ...(lane==='pinned'?{nextPinnedSave:async listing=>{const next=nextPinnedCandidate(await store.list(),listing,context.scope);return next?store.exportCloudSnapshot(next.slotId,next.snapshot.id):null;}}:{latestAutosave:()=>store.latestAutosaveExport()}),
           request:(url,init)=>fetch(url,init)});
         if(!controller.signal.aborted&&result!=='throttled'){
+          setStatusKey(result);
           setMessage(lane==='pinned'&&result==='synced'?'Protected save backed up':lane==='pinned'&&result==='idle'?'All manual saves synced':STATUS[result]??'Cloud unavailable');
           if(result==='retired')stopped=true;
         }
@@ -67,12 +73,16 @@ export function useManagedSync(available:boolean,gameId:string,hardwareId:string
     try{
       const generation=await context.intent.setEnabled(enabled),status=await context.intent.status();
       setContext({...context,generation,pending:status.pending});
+      setStatusKey(enabled?'pending':'disabled');
       setMessage(enabled?'Waiting for next sync':'Off — local saves kept');
-    }catch{setMessage('Could not update sync preference. Reopen the game to retry.');}
+    }catch{
+      setStatusKey('unavailable');
+      setMessage('Could not update sync preference. Reopen the game to retry.');
+    }
     finally{setBusy(false);}
   }
   if(!available||!context||context.scope.gameId!==gameId||context.scope.accountId!==accountId)return null;
-  return {lane,deviceId:context.scope.deviceId,enabled:Boolean(context.generation),busy,message,confirm,setConfirm,change};
+  return {lane,deviceId:context.scope.deviceId,enabled:Boolean(context.generation),busy,message,statusKey,confirm,setConfirm,change};
 }
 
 type State=NonNullable<ReturnType<typeof useManagedSync>>;
@@ -81,6 +91,7 @@ export function ManagedSyncControls({state}:{state:State}){
   const pinned=state.lane==='pinned';
   const title=pinned?'Auto-sync manual saves':'Auto-sync autosaves';
   const statusText=state.message||(state.enabled?(pinned?'Active · cloud quota applies':'Active · latest autosave'):'Off');
+  const presentation=classifySyncStatus(state.statusKey,state.enabled);
 
   return (
     <section
@@ -94,8 +105,8 @@ export function ManagedSyncControls({state}:{state:State}){
           <small className="sb-sync-status">{statusText}</small>
         </div>
         <div className="v2-save-manager-actions">
-          <Chip color={state.enabled?'success':'accent'} variant={state.enabled?'soft':'secondary'}>
-            {state.enabled?'On':'Off'}
+          <Chip color={presentation.chipColor} variant={state.enabled?'soft':'secondary'}>
+            {presentation.badgeLabel}
           </Chip>
           <Switch
             aria-label={title}
@@ -111,6 +122,15 @@ export function ManagedSyncControls({state}:{state:State}){
           </Switch>
         </div>
       </div>
+
+      {presentation.alertStatus&&state.message&&(
+        <Alert status={presentation.alertStatus} className="sb-save-notice-alert">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Description>{state.message}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      )}
 
       {state.confirm&&(
         <div className="sb-save-inline-panel">
