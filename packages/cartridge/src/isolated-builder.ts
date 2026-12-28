@@ -101,20 +101,15 @@ export function verifyPrivateSourceBundle(bundle: PrivateSourceBundle): boolean 
 }
 
 export function buildPrivateSourceBundle(input: unknown): PrivateSourceBuildResult {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    return {
-      status: 'failed',
-      code: 'MALFORMED_INPUT',
-      diagnostics: [{ message: 'Build input must be a JSON object.' }],
-    };
-  }
-  const rawSource = (input as Record<string, unknown>).source;
-  if (typeof rawSource === 'string' && Buffer.byteLength(rawSource, 'utf8') > MAX_RAW_INPUT_BYTES) {
-    return {
-      status: 'failed',
-      code: 'MALFORMED_INPUT',
-      diagnostics: [{ message: `Raw source payload exceeded ${MAX_RAW_INPUT_BYTES} bytes.` }],
-    };
+  if (input && typeof input === 'object' && !Array.isArray(input)) {
+    const rawSource = (input as Record<string, unknown>).source;
+    if (typeof rawSource === 'string' && Buffer.byteLength(rawSource, 'utf8') > MAX_RAW_INPUT_BYTES) {
+      return {
+        status: 'failed',
+        code: 'MALFORMED_INPUT',
+        diagnostics: [{ message: `Raw source payload exceeded ${MAX_RAW_INPUT_BYTES} bytes.` }],
+      };
+    }
   }
 
   const inspected = inspectPrivateSource(input);

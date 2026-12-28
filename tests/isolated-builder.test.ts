@@ -63,11 +63,11 @@ test('verifyPrivateSourceBundle detects tampered output or digest', () => {
 });
 
 test('buildPrivateSourceBundle fails closed on malformed, unsafe, and oversized inputs', () => {
-  // Malformed inputs
+  // Non-object inputs fail closed via inspectPrivateSource validation contract
   for (const bad of [null, undefined, 'string', 42, []]) {
     const res = buildPrivateSourceBundle(bad);
     if (res.status !== 'failed') throw new Error('Expected malformed input to fail');
-    assert.equal(res.code, 'MALFORMED_INPUT');
+    assert.equal(res.code, 'VALIDATION_FAILED');
   }
 
   // Raw payload exceeding MAX_RAW_INPUT_BYTES
