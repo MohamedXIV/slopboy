@@ -13,5 +13,10 @@ export default function Dashboard(){
     NEON_AUTH_BASE_URL:process.env.NEON_AUTH_BASE_URL,
     NEON_AUTH_COOKIE_SECRET:process.env.NEON_AUTH_COOKIE_SECRET,
   }))redirect('/auth/sign-in');
-  return <AccountDashboard trustedPreviewEnabled={trustedOwnerPreviewEnabled()}/>;
+  return (
+    <AccountDashboard
+      trustedPreviewEnabled={trustedOwnerPreviewEnabled()}
+      stagedArtifactsEnabled={process.env.STAGED_ARTIFACTS_ENABLED === '1'}
+    />
+  );
 }
