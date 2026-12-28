@@ -5,6 +5,15 @@ import {scanSourceDiagnostics} from './agent-templates.ts';
 import {PRIVATE_SOURCE_LIMIT, PRIVATE_SOURCE_TEMPLATE} from './private-source-template.ts';
 export {PRIVATE_SOURCE_TEMPLATE} from './private-source-template.ts';
 
+const EMBEDDED_SECRET_PATTERNS: readonly RegExp[] = [
+  /\bsk-[A-Za-z0-9_-]{20,}\b/,
+  /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/,
+  /\bAKIA[0-9A-Z]{16}\b/,
+  /\bpostgres(?:ql)?:\/\/[^/\s:@]+:[^/\s@]+@[^\s"'`]+/i,
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,
+];
+
 export function inspectPrivateSource(input: unknown, project?: {path: string; localImports: ReadonlySet<string>; entrypoint: boolean}) {
   const rejected = (message: string) => ({ok: false as const, diagnostics: [{message}]});
   if (!input || typeof input !== 'object' || Array.isArray(input)) return rejected('Select a template and paste one source file.');
@@ -19,6 +28,8 @@ export function inspectPrivateSource(input: unknown, project?: {path: string; lo
       Buffer.from(source, 'utf8').toString('utf8') !== source)
     return rejected('Paste valid UTF-8 source between 1 and 65,536 bytes.');
   if (/^\s*</.test(source)) return rejected('Paste a game module instead of an HTML page.');
+  if (EMBEDDED_SECRET_PATTERNS.some(pattern => pattern.test(source)))
+    return rejected('Remove hardcoded secrets or credentials from game source.');
   const entrypoint = project?.path ?? (language === 'typescript' ? 'src/game.ts' : 'src/game.js');
   const file = ts.createSourceFile(entrypoint, source, ts.ScriptTarget.ES2022, true,
     language === 'typescript' ? ts.ScriptKind.TS : ts.ScriptKind.JS);
