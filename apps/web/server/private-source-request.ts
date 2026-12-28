@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';
 import {isGameUuid} from '@slopboy/catalog';
 import {inspectPrivateSource} from '@slopboy/cartridge';
+import {buildPrivateSourceBundle} from '@slopboy/cartridge/isolated-builder';
 import {currentSubject} from '../lib/auth/server';
 import {sameOriginMutation} from '../lib/auth/auth-contract';
 import {readBoundedJson} from './bounded-json';
@@ -33,7 +34,11 @@ export async function submitPrivateSource(request: Request, gameId: string | nul
   if (gameId === null && !metadata) return response({error: 'INVALID_METADATA'}, 400);
   const content = inspectPrivateSource(input.content);
   if (!content.ok) return response({error: 'REJECTED_BY_VALIDATION', diagnostics: content.diagnostics}, 422);
-  if (input.intent === 'validate') return response({status: 'validated'});
+  const built = buildPrivateSourceBundle(input.content);
+  if (built.status !== 'ready')
+    return response({error: 'REJECTED_BY_VALIDATION', code: built.code, diagnostics: built.diagnostics}, 422);
+  if (input.intent === 'validate')
+    return response({status: 'validated', bundleDigest: built.bundle.bundleDigest});
   if (typeof input.submission !== 'string' || !isGameUuid(input.submission))
     return response({error: 'INVALID_SUBMISSION'}, 400);
 
