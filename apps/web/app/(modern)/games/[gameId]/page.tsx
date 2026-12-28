@@ -138,7 +138,7 @@ export default async function GameDetails({params}: {params: Promise<{gameId: st
           </p>
 
           {!playable && (
-            <Alert status="info">
+            <Alert status="default">
               <Alert.Indicator />
               <Alert.Content>
                 <Alert.Description>
