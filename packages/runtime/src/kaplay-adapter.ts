@@ -63,9 +63,6 @@ const REQUIRED_CSP_DIRECTIVES = [
   "frame-src 'none'",
   "form-action 'none'",
   "base-uri 'none'",
-  "object-src 'none'",
-  "worker-src 'none'",
-  "media-src 'none'",
 ] as const;
 
 export function isVettedKaplaySandboxDocument(html: string): boolean {

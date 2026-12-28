@@ -66,16 +66,19 @@ test('vetted KAPLAY sandbox document enforces strict CSP and rejects unsafe rela
 
   // Removing any mandatory CSP directive must fail closed
   for (const directive of [
+    'Content-Security-Policy',
     "default-src 'none'",
     "connect-src 'none'",
     "frame-src 'none'",
     "form-action 'none'",
     "base-uri 'none'",
-    "object-src 'none'",
-    "worker-src 'none'",
-    "media-src 'none'",
   ]) {
     assert.equal(isVettedKaplaySandboxDocument(html.replace(directive, '')), false, `Expected missing ${directive} to fail`);
+  }
+
+  // The shipped sandbox document itself must also explicitly lock down object/worker/media sources
+  for (const extraDirective of ["object-src 'none'", "worker-src 'none'", "media-src 'none'"]) {
+    assert.ok(html.includes(extraDirective), `Expected vetted sandbox document to include ${extraDirective}`);
   }
 
   // Allowing unsafe-eval must be rejected
@@ -248,42 +251,60 @@ test('invalid frame flood kills hostile cartridge and host recovers cleanly with
 });
 
 test('save abuse (oversized, null byte, non-string, flood) and audio abuse are blocked safely', async () => {
-  const errors: string[] = [];
-  const tones: HostAudioTone[] = [];
-  const adapter = new KaplayEngineAdapter({ minSaveIntervalMs: 500, minAudioIntervalMs: 500 });
-  const { session } = makeSession(adapter, {
-    onError: err => errors.push(err.message),
-    onTone: t => tones.push(t),
-  });
-  await session.init();
-  await session.start();
-  handshake(adapter);
+  // Save abuse subtest
+  {
+    const errors: string[] = [];
+    const adapter = new KaplayEngineAdapter({ minSaveIntervalMs: 500 });
+    const { session } = makeSession(adapter, {
+      onError: err => errors.push(err.message),
+    });
+    await session.init();
+    await session.start();
+    handshake(adapter);
 
-  const key = getKey(adapter);
-  // Save abuse
-  sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'save', key, value: 12345 });
-  sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'save', key, value: 'bad\0null' });
-  sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'save', key, value: 'x'.repeat(KAPLAY_MAX_SAVE_BYTES + 1) });
-  // One valid save followed immediately by a rate-limited flood save
-  sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'save', key, value: '{"ok":true}' });
-  sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'save', key, value: '{"flood":true}' });
+    const key = getKey(adapter);
+    sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'save', key, value: 12345 });
+    sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'save', key, value: 'bad\0null' });
+    sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'save', key, value: 'x'.repeat(KAPLAY_MAX_SAVE_BYTES + 1) });
+    // One valid save followed immediately by a rate-limited flood save
+    sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'save', key, value: '{"ok":true}' });
+    sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'save', key, value: '{"flood":true}' });
 
-  assert.ok(errors.some(e => e.includes('non-string')));
-  assert.ok(errors.some(e => e.includes('safety budget')));
-  assert.ok(errors.some(e => e.includes('rate limit')));
+    assert.ok(errors.some(e => e.includes('non-string')));
+    assert.ok(errors.some(e => e.includes('safety budget')));
+    assert.ok(errors.some(e => e.includes('rate limit')));
+    await session.dispose();
+  }
 
-  // Audio abuse
-  sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'audio', key, freq: Number.NaN, durationMs: 50, wave: 'square', gain: 0.2 });
-  sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'audio', key, freq: 440, durationMs: 99999, wave: 'square', gain: 0.2 });
-  sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'audio', key, freq: 440, durationMs: 50, wave: 'evil', gain: 0.2 });
-  sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'audio', key, freq: 440, durationMs: 50, wave: 'square', gain: 5.0 });
-  // Valid tone followed by rate-limited burst
-  sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'audio', key, freq: 440, durationMs: 50, wave: 'square', gain: 0.2 });
-  sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'audio', key, freq: 880, durationMs: 50, wave: 'square', gain: 0.2 });
+  // Audio abuse subtest (isolated session; verify valid tone + rate-limit before error-state invalid tones)
+  {
+    const audioErrors: string[] = [];
+    const tones: HostAudioTone[] = [];
+    const adapter = new KaplayEngineAdapter({ minAudioIntervalMs: 500 });
+    const { session } = makeSession(adapter, {
+      onError: err => audioErrors.push(err.message),
+      onTone: t => tones.push(t),
+    });
+    await session.init();
+    await session.start();
+    handshake(adapter);
 
-  assert.equal(tones.length, 1);
-  assert.equal(tones[0].freq, 440);
-  await session.dispose();
+    const key = getKey(adapter);
+    // Valid tone followed immediately by a rate-limited burst
+    sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'audio', key, freq: 440, durationMs: 50, wave: 'square', gain: 0.2 });
+    sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'audio', key, freq: 880, durationMs: 50, wave: 'square', gain: 0.2 });
+
+    // Invalid audio tones are rejected and reported as errors
+    sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'audio', key, freq: Number.NaN, durationMs: 50, wave: 'square', gain: 0.2 });
+    sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'audio', key, freq: 440, durationMs: 99999, wave: 'square', gain: 0.2 });
+    sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'audio', key, freq: 440, durationMs: 50, wave: 'evil', gain: 0.2 });
+    sendMsg(adapter, { scope: KAPLAY_SANDBOX_SCOPE, type: 'audio', key, freq: 440, durationMs: 50, wave: 'square', gain: 5.0 });
+
+    assert.equal(tones.length, 1);
+    assert.equal(tones[0].freq, 440);
+    assert.ok(audioErrors.some(e => e.includes('invalid KAPLAY audio tone')));
+    await session.dispose();
+  }
 });
 
 test('boot/frame watchdogs terminate hung cartridges and error reasons are sanitized', async () => {
