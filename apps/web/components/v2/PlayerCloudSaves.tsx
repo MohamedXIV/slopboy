@@ -5,6 +5,7 @@ import type {SlotListing} from '@slopboy/runtime/save-slots';
 import {saveDate} from './player-save-list';
 import {cloudSnapshotDigest,CLOUD_SNAPSHOT_MAX_BYTES,type CloudSnapshotIdentity} from '@slopboy/runtime/cloud-snapshot';
 import {ACCOUNT_CLOUD_BYTES,CLOUD_GAME_LIMIT,parseCloudListing,localComparison,cloudCompatibility,verifyDownloadedSnapshot,cloudErrorMessage,type CloudListing,type CloudRow} from './player-cloud-contract';
+import {resolveConflictActions,summarizeCloudQuota} from '@/lib/cloud-save-ux';
 import {CloudIcon,RefreshIcon} from './save-ui-icons';
 import {playSaveUiSound} from './save-ui-sfx';
 
@@ -101,21 +102,28 @@ export function usePlayerCloudSaves(cloud:PlayerCloudActions|undefined,busy:bool
 export type PlayerCloudState=ReturnType<typeof usePlayerCloudSaves>;
 
 export function CloudSaveControls({state,busy}:{state:PlayerCloudState;busy:boolean}){
-  const quotaPct=state.list?Math.min(100,Math.round((state.list.usedBytes/ACCOUNT_CLOUD_BYTES)*100)):0;
+  const quota=state.list
+    ? summarizeCloudQuota(state.list.usedBytes,state.list.snapshots.length,ACCOUNT_CLOUD_BYTES,CLOUD_GAME_LIMIT)
+    : null;
   return (
     <div className="sb-cloud-strip">
       <div className="sb-cloud-strip-head">
         <div className="sb-cloud-strip-left">
           <CloudIcon />
           <strong>Cloud backups</strong>
-          {state.list&&(
+          {state.list&&quota&&(
             <div className="sb-cloud-quota-wrap">
               <div className="sb-cloud-quota-bar" aria-hidden="true">
-                <div className="sb-cloud-quota-fill" style={{width:quotaPct+'%'}} />
+                <div className="sb-cloud-quota-fill" style={{width:quota.usedPercent+'%'}} />
               </div>
               <small className="sb-cloud-usage-text" data-testid="cloud-usage">
                 {state.list.snapshots.length} / {CLOUD_GAME_LIMIT} backups · {(state.list.usedBytes/1024).toLocaleString(undefined,{maximumFractionDigits:1})} KiB / {ACCOUNT_CLOUD_BYTES/1024/1024} MiB
               </small>
+              {(quota.nearLimit||quota.atLimit)&&(
+                <Chip color={quota.chipColor} variant="soft" size="sm">
+                  {quota.statusLabel}
+                </Chip>
+              )}
             </div>
           )}
         </div>
@@ -211,12 +219,29 @@ export function CloudSaveControls({state,busy}:{state:PlayerCloudState;busy:bool
 export function CloudRestoreConfirmation({state,local,identity,schema,busy}:{state:Pick<PlayerCloudState,'choice'|'name'|'setName'|'restore'|'cancel'|'keepLocal'>;local:SlotListing|null;identity:CloudSnapshotIdentity;schema:number;busy:boolean}){
   const row=state.choice;if(!row)return null;
   const comparison=localComparison(row,local);
+  const compatibility=cloudCompatibility(row,identity,schema);
+  const plan=resolveConflictActions(comparison.status,compatibility);
   return (
     <div className="sb-save-inline-panel" aria-label="Restore cloud save" data-testid="cloud-restore-confirm">
-      <strong>{comparison.status==='conflict'?'Local progress differs':'Restore cloud save?'}</strong>
-      {comparison.status==='conflict'&&<p>Local: {comparison.head?.name??'No saved progress'} · {saveDate(comparison.head?.createdAt??null)}</p>}
-      <p>Cloud: {row.snapshotName} · {saveDate(row.snapshotCreatedAt)}</p>
+      <div className="sb-save-card-title-row">
+        <strong>{plan.isConflict?'Local progress differs':'Restore cloud save?'}</strong>
+        <Chip color={plan.compatibilityColor} variant="soft" size="sm">
+          {compatibility}
+        </Chip>
+      </div>
+      {plan.isConflict&&(
+        <p>Local: {comparison.head?.name??'No saved progress'} · {saveDate(comparison.head?.createdAt??null)}</p>
+      )}
+      <p>Cloud: {row.snapshotName} · {saveDate(row.snapshotCreatedAt)} · {(row.payloadBytes/1024).toFixed(1)} KiB</p>
       <p>Creates a new copy on this device — existing saves stay safe.</p>
+      {plan.compatibilityHint&&(
+        <Alert status={compatibility==='Incompatible'?'danger':'warning'} className="sb-save-notice-alert">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Description>{plan.compatibilityHint}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      )}
       <TextField name="cloudCopyName" isRequired isDisabled={busy}>
         <Label>Name of restored save</Label>
         <Input variant="secondary" maxLength={80} value={state.name} onChange={e=>state.setName(e.target.value)} />
@@ -225,7 +250,7 @@ export function CloudRestoreConfirmation({state,local,identity,schema,busy}:{sta
         <Button
           size="sm"
           variant="primary"
-          isDisabled={busy||!state.name.trim()||cloudCompatibility(row,identity,schema)!=='Compatible'}
+          isDisabled={busy||!state.name.trim()||!plan.canRestoreAndPlay}
           data-testid="restore-cloud-play"
           onPress={()=>{playSaveUiSound('load');state.restore(true);}}
         >
@@ -234,13 +259,13 @@ export function CloudRestoreConfirmation({state,local,identity,schema,busy}:{sta
         <Button
           size="sm"
           variant="secondary"
-          isDisabled={busy||!state.name.trim()}
+          isDisabled={busy||!state.name.trim()||!plan.canKeepBoth}
           data-testid="keep-both-cloud"
           onPress={()=>{playSaveUiSound('save');state.restore(false);}}
         >
           Save a copy
         </Button>
-        {comparison.status==='conflict'&&(
+        {plan.showKeepLocal&&(
           <Button size="sm" variant="outline" isDisabled={busy} onPress={()=>{playSaveUiSound('tap');state.keepLocal();}}>
             Keep local
           </Button>
