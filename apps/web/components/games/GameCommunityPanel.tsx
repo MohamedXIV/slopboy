@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {useCallback, useEffect, useState, type FormEvent} from 'react';
 import {
   Alert,
   Button,
   Card,
+  Chip,
   Label,
   ListBox,
   Select,
@@ -17,6 +18,11 @@ import {
   REPORT_CATEGORIES,
   type ReportCategory,
 } from '../../server/community-contracts';
+import {
+  computeAverageSessionMs,
+  formatRatingLabel,
+  starDescriptor,
+} from '../../lib/game-stats-contract';
 
 interface RatingSummary {
   gameId: string;
@@ -56,7 +62,9 @@ export default function GameCommunityPanel({
   const [category, setCategory] = useState<ReportCategory>('safety');
   const [details, setDetails] = useState('');
   const [reportBusy, setReportBusy] = useState(false);
-  const [reportFeedback, setReportFeedback] = useState<{ kind: 'success' | 'danger'; text: string } | null>(null);
+  const [reportFeedback, setReportFeedback] = useState<{kind: 'success' | 'danger'; text: string} | null>(
+    null,
+  );
 
   const loadSummary = useCallback(async () => {
     setLoading(true);
@@ -66,7 +74,7 @@ export default function GameCommunityPanel({
         cache: 'no-store',
       });
       if (res.ok) {
-        const data = (await res.json()) as { summary: RatingSummary };
+        const data = (await res.json()) as {summary: RatingSummary};
         setSummary(data.summary);
       }
     } catch {
@@ -94,14 +102,14 @@ export default function GameCommunityPanel({
       const res = await fetch(`/api/games/${encodeURIComponent(gameId)}/ratings`, {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rating: stars }),
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({rating: stars}),
       });
       if (!res.ok) {
         setRatingMessage('Unable to save your rating right now.');
         return;
       }
-      const data = (await res.json()) as { summary: RatingSummary };
+      const data = (await res.json()) as {summary: RatingSummary};
       setSummary(data.summary);
       setRatingMessage(`Saved your ${stars}-star rating.`);
     } catch {
@@ -121,7 +129,7 @@ export default function GameCommunityPanel({
         credentials: 'same-origin',
       });
       if (res.ok) {
-        const data = (await res.json()) as { summary: RatingSummary | null };
+        const data = (await res.json()) as {summary: RatingSummary | null};
         if (data.summary) setSummary(data.summary);
         setRatingMessage('Removed your rating.');
       }
@@ -139,10 +147,10 @@ export default function GameCommunityPanel({
       const res = await fetch(`/api/games/${encodeURIComponent(gameId)}/reports`, {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ category, details: details.trim() }),
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({category, details: details.trim()}),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      const data = (await res.json().catch(() => ({}))) as {error?: string};
       if (!res.ok) {
         const msg =
           data.error === 'ALREADY_REPORTED'
@@ -150,7 +158,7 @@ export default function GameCommunityPanel({
             : data.error === 'REPORT_QUOTA_EXCEEDED'
               ? 'Daily report limit reached. Please try again tomorrow.'
               : 'Please describe the issue (at least 10 characters) and try again.';
-        setReportFeedback({ kind: 'danger', text: msg });
+        setReportFeedback({kind: 'danger', text: msg});
         return;
       }
       setDetails('');
@@ -160,25 +168,32 @@ export default function GameCommunityPanel({
         text: 'Report submitted for administrator review. Thank you.',
       });
     } catch {
-      setReportFeedback({ kind: 'danger', text: 'Network error while submitting report.' });
+      setReportFeedback({kind: 'danger', text: 'Network error while submitting report.'});
     } finally {
       setReportBusy(false);
     }
   }
 
+  const avgSessionMs = summary
+    ? computeAverageSessionMs(summary.playCount, summary.totalPlaytimeMs)
+    : 0;
+
   return (
-    <Card className="mt-6">
+    <Card>
       <Card.Header className="p-6 pb-4 border-b border-separator flex flex-row flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-accent">
-            Community & Safety
+            Community &amp; Safety
           </p>
-          <Card.Title className="mt-1 text-xl font-normal">Ratings & Activity</Card.Title>
+          <Card.Title className="mt-1 text-xl font-normal">Player Stats &amp; Ratings</Card.Title>
+          <Card.Description>
+            Verified play sessions and one editable rating per player account.
+          </Card.Description>
         </div>
         {signedIn && !isOwner && (
           <Button
             size="sm"
-            variant="ghost"
+            variant={reportOpen ? 'secondary' : 'outline'}
             aria-expanded={reportOpen}
             onPress={() => {
               setReportOpen((prev) => !prev);
@@ -194,36 +209,60 @@ export default function GameCommunityPanel({
         {loading ? (
           <div className="flex items-center gap-3">
             <Spinner size="sm" />
-            <span className="text-sm text-muted">Loading ratings and play counts…</span>
+            <span className="text-sm text-muted">Loading player stats and ratings…</span>
           </div>
         ) : summary ? (
-          <div className="flex flex-col gap-4">
-            <dl className="grid grid-cols-3 gap-3">
-              <div className="rounded-[18px] border border-border p-3">
+          <div className="flex flex-col gap-5">
+            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="rounded-[var(--radius)] border border-border bg-[var(--surface-secondary)] p-4">
                 <dt className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted">Rating</dt>
-                <dd className="mt-1 text-xl font-normal tabular-nums">
-                  {summary.ratingCount > 0 ? `${summary.averageRating.toFixed(1)} / 5` : 'No ratings'}
+                <dd className="mt-1 text-2xl font-semibold tabular-nums">
+                  {formatRatingLabel(summary.averageRating, summary.ratingCount)}
                 </dd>
-                <p className="font-mono text-[11px] text-muted">{summary.ratingCount} total</p>
-              </div>
-              <div className="rounded-[18px] border border-border p-3">
-                <dt className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted">Plays</dt>
-                <dd className="mt-1 text-xl font-normal tabular-nums">{summary.playCount}</dd>
-                <p className="font-mono text-[11px] text-muted">
-                  {formatPlaytime(summary.totalPlaytimeMs)}
+                <p className="mt-1 font-mono text-[11px] text-muted">
+                  {summary.ratingCount} {summary.ratingCount === 1 ? 'rating' : 'ratings'}
                 </p>
               </div>
-              <div className="rounded-[18px] border border-border p-3">
-                <dt className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted">Library</dt>
-                <dd className="mt-1 text-xl font-normal tabular-nums">{summary.libraryCount}</dd>
-                <p className="font-mono text-[11px] text-muted">Saved</p>
+
+              <div className="rounded-[var(--radius)] border border-border bg-[var(--surface-secondary)] p-4">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted">
+                  Play sessions
+                </dt>
+                <dd className="mt-1 text-2xl font-semibold tabular-nums">{summary.playCount}</dd>
+                <p className="mt-1 font-mono text-[11px] text-muted">
+                  {formatPlaytime(summary.totalPlaytimeMs)} total
+                </p>
+              </div>
+
+              <div className="rounded-[var(--radius)] border border-border bg-[var(--surface-secondary)] p-4">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted">
+                  Avg session
+                </dt>
+                <dd className="mt-1 text-2xl font-semibold tabular-nums">
+                  {avgSessionMs > 0 ? formatPlaytime(avgSessionMs) : '—'}
+                </dd>
+                <p className="mt-1 font-mono text-[11px] text-muted">Genuine play duration</p>
+              </div>
+
+              <div className="rounded-[var(--radius)] border border-border bg-[var(--surface-secondary)] p-4">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted">
+                  Library saves
+                </dt>
+                <dd className="mt-1 text-2xl font-semibold tabular-nums">{summary.libraryCount}</dd>
+                <p className="mt-1 font-mono text-[11px] text-muted">Accounts saved</p>
               </div>
             </dl>
 
             {signedIn && !isOwner && (
-              <div className="border-t border-separator pt-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="rounded-[var(--radius)] border border-border bg-[var(--surface-secondary)] p-4 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-medium">Rate this game</span>
+                  <Chip variant="soft" color={summary.userRating ? 'accent' : 'default'}>
+                    {starDescriptor(summary.userRating)}
+                  </Chip>
+                </div>
+
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm text-muted mr-1">Your rating:</span>
                   {[1, 2, 3, 4, 5].map((star) => {
                     const active = summary.userRating !== null && star <= summary.userRating;
                     return (
@@ -247,16 +286,23 @@ export default function GameCommunityPanel({
                       isDisabled={ratingBusy}
                       onPress={() => void clearRating()}
                     >
-                      Clear
+                      Clear rating
                     </Button>
                   )}
                 </div>
+
                 {ratingMessage && (
-                  <span role="status" className="text-xs text-muted">
+                  <p role="status" className="text-xs text-muted">
                     {ratingMessage}
-                  </span>
+                  </p>
                 )}
               </div>
+            )}
+
+            {isOwner && (
+              <p className="text-xs text-muted border-t border-separator pt-3">
+                Creators cannot rate their own game. Open Manage game to review full analytics and friend shares.
+              </p>
             )}
 
             {!signedIn && (
@@ -281,7 +327,7 @@ export default function GameCommunityPanel({
         {reportOpen && signedIn && !isOwner && (
           <form
             onSubmit={handleReportSubmit}
-            className="border-t border-separator pt-4 flex flex-col gap-4"
+            className="rounded-[var(--radius)] border border-border bg-[var(--surface-secondary)] p-5 flex flex-col gap-4"
           >
             <div>
               <h3 className="text-base font-semibold">Report this game</h3>
@@ -312,7 +358,7 @@ export default function GameCommunityPanel({
               </Select.Popover>
             </Select>
             <TextField isRequired>
-              <Label>Details (10–1000 characters)</Label>
+              <Label>Details ({details.trim().length}/1000 · min 10 characters)</Label>
               <TextArea
                 rows={3}
                 minLength={10}
