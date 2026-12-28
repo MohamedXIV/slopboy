@@ -102,7 +102,15 @@ test('manual paste and Remote MCP share identical validation, checksums, and own
     content: inspected,
   }, execute);
   assert.equal(manualSaved.status, 201);
-  assert.ok('gameId' in manualSaved.data && 'checksum' in manualSaved.data);
+  if (
+    !('gameId' in manualSaved.data) ||
+    typeof manualSaved.data.gameId !== 'string' ||
+    typeof manualSaved.data.checksum !== 'string'
+  ) {
+    throw new Error('Expected manual save receipt with gameId and checksum');
+  }
+  const manualGameId = manualSaved.data.gameId;
+  const manualChecksum = manualSaved.data.checksum;
 
   // 2. Remote MCP path (Account A) produces identical checksum for the exact same source
   const mcpWriter = createMcpDraftWriter(
@@ -122,18 +130,18 @@ test('manual paste and Remote MCP share identical validation, checksums, and own
   });
   assert.equal(mcpSaved.ok, true);
   if (!mcpSaved.ok) throw new Error('Expected MCP save to succeed');
-  assert.equal(mcpSaved.checksum, manualSaved.data.checksum);
+  assert.equal(mcpSaved.checksum, manualChecksum);
 
   // 3. Account B cannot append a revision to Account A's private draft
   const crossAccountAttempt = await saveValidatedPrivateSource({
     actor: {id: accountB, emailVerified: true},
-    gameId: manualSaved.data.gameId,
+    gameId: manualGameId,
     submission: randomUUID(),
     metadata: null,
     content: inspected,
   }, execute);
   assert.equal(crossAccountAttempt.status, 404);
-  assert.equal(games.get(manualSaved.data.gameId)?.revisions.length, 1);
+  assert.equal(games.get(manualGameId)?.revisions.length, 1);
 
   // 4. Isolated build is an explicit separate gate and succeeds deterministically
   const built = buildPrivateSourceBundle({...baseTemplate, source: conformingSource});
