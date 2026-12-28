@@ -5,7 +5,7 @@ import {Button,Card} from '@heroui/react';
 
 type Project = {id:string; finalizedAt:string|null; expiresAt:string};
 type ManifestFile = {path:string;mime:string;bytes:number;sha256:string};
-type Stage = Project & {manifest:{files:ManifestFile[]}; tickets:Record<string,string>};
+type Stage = Project & {manifest:{files:ManifestFile[]}; tickets:Record<string,string>; uploadDigest?:string|null};
 const formats: Record<string,string> = {
   ts:'text/typescript',js:'text/javascript',png:'image/png',jpg:'image/jpeg',wav:'audio/wav',
 };
@@ -119,6 +119,9 @@ export default function StagedProject({gameId}:{gameId:string}) {
       </Button>)}
     </div>
     {selected && <p className="break-all">{selected.finalizedAt ? 'Revision' : 'Project'} {selected.id}</p>}
+    {selected?.finalizedAt && selected.uploadDigest && (
+      <p className="break-all text-xs opacity-80">Upload digest: {selected.uploadDigest}</p>
+    )}
     {selected?.finalizedAt ? <ul>{selected.manifest.files.map(file => <li key={file.path}>
       <Button variant="secondary" isDisabled={busy} onPress={() => void download(file.path)}>Download {file.path}</Button>
     </li>)}</ul> : <>
