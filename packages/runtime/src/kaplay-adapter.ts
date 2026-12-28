@@ -3,8 +3,9 @@
  *
  * Implements the EngineAdapter interface for KAPLAY 3001.0.19 cartridges:
  * - Version-pinned runtime reference: kaplay@3001.0.19.
- * - Secure opaque-origin iframe sandbox with strict CSP (default-src 'none', connect-src 'none').
+ * - Secure opaque-origin iframe sandbox with strict CSP (default-src 'none', connect-src 'none', worker-src 'none').
  * - Boot & frame watchdog timers with fail-closed termination for hung/infinite-loop cartridges.
+ * - Global bridge message rate-limiting (sliding 1s window) against postMessage flood DoS.
  * - Save budget (8 KiB UTF-8, no null bytes) and rate-limiting against storage flood attacks.
  * - Host-mediated procedural audio bridge with strict bounds and rate-limiting (media-src stays 'none').
  * - Consecutive invalid-frame kill switch to stop malformed/spoofed frame floods.
@@ -12,7 +13,7 @@
  * - Output frame quantization: 160x144 logical resolution and 4 indexed colors.
  * - Separate visible source viewport to avoid double-compositing over the
  *   indexed-color host canvas while keeping compositor scheduling active.
- * - Explicit experimental status per ADR-004 until renderer isolation is fully proven.
+ * - Explicit experimental status per ADR-004 until cross-browser isolation gate (#4/#33) is closed.
  */
 
 import {
@@ -34,6 +35,8 @@ export const KAPLAY_DEFAULT_BOOT_TIMEOUT_MS = 5000;
 export const KAPLAY_DEFAULT_FRAME_TIMEOUT_MS = 2500;
 export const KAPLAY_DEFAULT_MIN_SAVE_INTERVAL_MS = 250;
 export const KAPLAY_DEFAULT_MAX_INVALID_FRAMES = 5;
+export const KAPLAY_DEFAULT_MAX_MESSAGES_PER_SEC = 180;
+export const KAPLAY_MAX_ERROR_REASON_CHARS = 160;
 
 export const KAPLAY_MIN_AUDIO_FREQ_HZ = 80;
 export const KAPLAY_MAX_AUDIO_FREQ_HZ = 4000;
@@ -66,7 +69,17 @@ export function isVettedKaplaySandboxDocument(html: string): boolean {
   if (!html || new TextEncoder().encode(html).byteLength > 8 * 1024 * 1024) {
     return false;
   }
+  if (html.includes("'unsafe-eval'")) {
+    return false;
+  }
   return REQUIRED_CSP_DIRECTIVES.every(directive => html.includes(directive));
+}
+
+function sanitizeSandboxReason(reason: unknown): string {
+  const raw = String(reason || 'KAPLAY sandbox error')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .trim();
+  return (raw || 'KAPLAY sandbox error').slice(0, KAPLAY_MAX_ERROR_REASON_CHARS);
 }
 
 export interface KaplayDiagnostics {
@@ -78,6 +91,8 @@ export interface KaplayDiagnostics {
   readonly averageCaptureMs: number;
   readonly invalidFrames: number;
   readonly audioTones: number;
+  readonly messagesReceived: number;
+  readonly rejectedMessages: number;
   readonly terminated: boolean;
 }
 
@@ -98,6 +113,8 @@ export interface KaplayAdapterOptions {
   readonly minAudioIntervalMs?: number;
   /** Maximum consecutive invalid frames before terminating a misbehaving cartridge. */
   readonly maxInvalidFrames?: number;
+  /** Maximum bridge messages per 1-second window before fail-closed termination. */
+  readonly maxMessagesPerSecond?: number;
 }
 
 export class KaplayEngineAdapter implements EngineAdapter {
@@ -119,6 +136,10 @@ export class KaplayEngineAdapter implements EngineAdapter {
   private _invalidFrames = 0;
   private _consecutiveInvalidFrames = 0;
   private _audioTones = 0;
+  private _messagesReceived = 0;
+  private _rejectedMessages = 0;
+  private _msgWindowStartMs = 0;
+  private _msgWindowCount = 0;
   private _lastSaveAtMs = -Infinity;
   private _lastAudioAtMs = -Infinity;
   private _gameTicks = 0;
@@ -141,6 +162,8 @@ export class KaplayEngineAdapter implements EngineAdapter {
       averageCaptureMs: this._totalFrames > 0 ? this._totalCaptureMs / this._totalFrames : 0,
       invalidFrames: this._invalidFrames,
       audioTones: this._audioTones,
+      messagesReceived: this._messagesReceived,
+      rejectedMessages: this._rejectedMessages,
       terminated: this._terminated,
     };
   }
@@ -152,6 +175,10 @@ export class KaplayEngineAdapter implements EngineAdapter {
     this._terminated = false;
     this._consecutiveInvalidFrames = 0;
     this._audioTones = 0;
+    this._messagesReceived = 0;
+    this._rejectedMessages = 0;
+    this._msgWindowStartMs = 0;
+    this._msgWindowCount = 0;
     this._lastSaveAtMs = -Infinity;
     this._lastAudioAtMs = -Infinity;
 
@@ -269,19 +296,50 @@ export class KaplayEngineAdapter implements EngineAdapter {
   }
 
   private handleSandboxMessage(msg: unknown): void {
-    if (this._terminated || !msg || typeof msg !== 'object') return;
+    if (this._terminated) return;
+
+    this._messagesReceived++;
+    const maxPerSec = this._options.maxMessagesPerSecond ?? KAPLAY_DEFAULT_MAX_MESSAGES_PER_SEC;
+    if (maxPerSec > 0) {
+      const now = Date.now();
+      if (now - this._msgWindowStartMs >= 1000) {
+        this._msgWindowStartMs = now;
+        this._msgWindowCount = 1;
+      } else {
+        this._msgWindowCount++;
+        if (this._msgWindowCount > maxPerSec) {
+          this._rejectedMessages++;
+          this.terminate('KAPLAY sandbox message flood exceeded safety limit');
+          return;
+        }
+      }
+    }
+
+    if (!msg || typeof msg !== 'object') {
+      this._rejectedMessages++;
+      return;
+    }
     const payload = msg as Record<string, unknown>;
-    if (payload.scope !== KAPLAY_SANDBOX_SCOPE) return;
+    if (payload.scope !== KAPLAY_SANDBOX_SCOPE) {
+      this._rejectedMessages++;
+      return;
+    }
 
     if (payload.type === 'boot') {
       this.handleBoot();
       return;
     }
 
-    if (payload.key !== this._sessionKey) return;
+    if (payload.key !== this._sessionKey) {
+      this._rejectedMessages++;
+      return;
+    }
 
     if (payload.type === 'ready') {
-      if (!this._booted || this._isOpaque) return;
+      if (!this._booted || this._isOpaque) {
+        this._rejectedMessages++;
+        return;
+      }
       const { width, height } = this._host?.display ?? { width: 0, height: 0 };
       const dims = payload.dimensions;
       if (
@@ -291,6 +349,7 @@ export class KaplayEngineAdapter implements EngineAdapter {
         dims[0] !== width ||
         dims[1] !== height
       ) {
+        this._rejectedMessages++;
         this.terminate('KAPLAY sandbox did not verify opaque origin, WebGL and display dimensions');
         return;
       }
@@ -320,12 +379,18 @@ export class KaplayEngineAdapter implements EngineAdapter {
     }
 
     if (payload.type === 'error') {
-      this.terminate(String(payload.reason || 'KAPLAY sandbox error').slice(0, 160));
+      this.terminate(sanitizeSandboxReason(payload.reason));
+      return;
     }
+
+    this._rejectedMessages++;
   }
 
   private handleBoot(): void {
-    if (!this._host || this._booted || this._terminated) return;
+    if (!this._host || this._booted || this._terminated) {
+      this._rejectedMessages++;
+      return;
+    }
     this._booted = true;
     // Load initial save from host bridge and pass to start message
     this._host.save
@@ -344,12 +409,16 @@ export class KaplayEngineAdapter implements EngineAdapter {
   }
 
   private handleFrameMessage(msg: Record<string, unknown>): void {
-    if (!this._host || this._terminated || !this._isOpaque) return;
+    if (!this._host || this._terminated || !this._isOpaque) {
+      this._rejectedMessages++;
+      return;
+    }
     const pixels = msg.pixels;
     const { width, height, indexedColors } = this._host.display;
 
     if (!(pixels instanceof Uint8Array) || !validateFrame(pixels, width, height, indexedColors)) {
       this._invalidFrames++;
+      this._rejectedMessages++;
       this._consecutiveInvalidFrames++;
       const maxInvalid = this._options.maxInvalidFrames ?? KAPLAY_DEFAULT_MAX_INVALID_FRAMES;
       if (this._consecutiveInvalidFrames >= maxInvalid) {
@@ -377,13 +446,18 @@ export class KaplayEngineAdapter implements EngineAdapter {
   }
 
   private handleSaveMessage(value: unknown): void {
-    if (!this._host || this._terminated || !this._isOpaque) return;
+    if (!this._host || this._terminated || !this._isOpaque) {
+      this._rejectedMessages++;
+      return;
+    }
     if (value !== null && typeof value !== 'string') {
+      this._rejectedMessages++;
       this._host.diagnostics.reportError('Rejected non-string KAPLAY save payload');
       return;
     }
     if (typeof value === 'string') {
       if (value.includes('\0') || new TextEncoder().encode(value).byteLength > KAPLAY_MAX_SAVE_BYTES) {
+        this._rejectedMessages++;
         this._host.diagnostics.reportError('KAPLAY save exceeded platform safety budget');
         return;
       }
@@ -392,6 +466,7 @@ export class KaplayEngineAdapter implements EngineAdapter {
     const now = Date.now();
     const minInterval = this._options.minSaveIntervalMs ?? KAPLAY_DEFAULT_MIN_SAVE_INTERVAL_MS;
     if (now - this._lastSaveAtMs < minInterval) {
+      this._rejectedMessages++;
       this._host.diagnostics.reportError('KAPLAY save rate limit exceeded');
       return;
     }
@@ -403,7 +478,10 @@ export class KaplayEngineAdapter implements EngineAdapter {
   }
 
   private handleAudioMessage(msg: Record<string, unknown>): void {
-    if (!this._host || this._terminated || !this._isOpaque) return;
+    if (!this._host || this._terminated || !this._isOpaque) {
+      this._rejectedMessages++;
+      return;
+    }
     const freq = msg.freq;
     const durationMs = msg.durationMs;
     const wave = (msg.wave ?? 'square') as AudioWave;
@@ -425,6 +503,7 @@ export class KaplayEngineAdapter implements EngineAdapter {
       gain <= 0 ||
       gain > KAPLAY_MAX_AUDIO_GAIN
     ) {
+      this._rejectedMessages++;
       this._host.diagnostics.reportError('Rejected invalid KAPLAY audio tone');
       return;
     }
@@ -432,6 +511,7 @@ export class KaplayEngineAdapter implements EngineAdapter {
     const now = Date.now();
     const minInterval = this._options.minAudioIntervalMs ?? KAPLAY_DEFAULT_MIN_AUDIO_INTERVAL_MS;
     if (now - this._lastAudioAtMs < minInterval) {
+      this._rejectedMessages++;
       return;
     }
     this._lastAudioAtMs = now;

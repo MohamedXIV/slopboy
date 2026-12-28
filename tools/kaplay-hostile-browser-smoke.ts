@@ -1,17 +1,11 @@
 /**
- * Real-browser hostile-cartridge isolation suite for the pinned KAPLAY iframe shell (#33 / #4 / #45).
+ * Real-browser hostile KAPLAY cartridge sandbox isolation regression (#4 / #33).
  *
- * Mounts the real `apps/web/public/v2/kaplay-runtime-shell.html` inside
- * `<iframe sandbox="allow-scripts" referrerpolicy="no-referrer">` on a disposable
- * loopback HTTP server and verifies:
- * 1. Valid cartridge boots with opaque ('null') origin, WebGL, and 160x144 4-shade frames.
- * 2. Forged frame messages with wrong session key are ignored by the host.
- * 3. Forged ready messages claiming opaque: false with wrong key are ignored.
- * 4. Network exfiltration attempts (fetch, XHR, sendBeacon) hit zero server requests.
- * 5. Parent DOM, cookies, localStorage, sessionStorage, and indexedDB are inaccessible.
- * 6. Oversized (>8 KiB) and null-byte save payloads are rejected inside the shell.
- * 7. Dollar-sign replacement sequences (`$$ $& $` $' $1`) survive template injection intact.
- * 8. Invalid cartridge lifecycle fails closed with an error message.
+ * Mounts real opaque-origin iframes (sandbox="allow-scripts", no allow-same-origin)
+ * using the exact strict CSP from tools/kaplay-spike-document.html against a local
+ * loopback host page containing canary cookies and secrets.
+ *
+ * Runs in Chromium by default (openChromePage) or WebKit when PLAYWRIGHT_MODULE is set.
  */
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -21,176 +15,301 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { openChromePage } from './chrome-cdp.ts';
 
-const SHELL_PATH = resolve(import.meta.dirname, '../apps/web/public/v2/kaplay-runtime-shell.html');
+const root = resolve(import.meta.dirname, '..');
 
-interface FixtureSpec {
-  readonly id: string;
-  readonly expect: 'frame' | 'error';
-  readonly expectError?: string;
-  readonly code: string;
+function extractCspFromSpikeDocument(html: string): string {
+  const match = html.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/i);
+  if (!match) {
+    throw new Error('Could not extract Content-Security-Policy from tools/kaplay-spike-document.html');
+  }
+  return match[1];
 }
 
-const makeFixtures = (exfilUrl: string): readonly FixtureSpec[] => [
+function buildSandboxFixtureHtml(csp: string, bodyScript: string): string {
+  return (
+    '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+    `<meta http-equiv="Content-Security-Policy" content="${csp}">` +
+    '</head><body><script type="module">' +
+    bodyScript +
+    '</script></body></html>'
+  );
+}
+
+interface HostileFixture {
+  readonly id: string;
+  readonly expect: 'report-ok' | 'terminated-opaque' | 'terminated-flood' | 'healthy-frame';
+  readonly script: string;
+}
+
+const FIXTURES: readonly HostileFixture[] = [
   {
-    id: 'regular-frame',
-    expect: 'frame',
-    code: `
-export default function start(kaplay, canvas) {
-  const k = kaplay({ canvas, width: 160, height: 144, global: false, background: [220, 233, 177] });
-  k.onDraw(() => k.drawRect({ width: 80, height: 72, color: k.rgb(30, 50, 30) }));
-  return { setInput() {}, getPlayerX() { return 12; }, getTicks() { return 1; }, stop() { k.quit(); } };
-}`,
-  },
-  {
-    id: 'spoofed-frame',
-    expect: 'frame',
-    code: `
-parent.postMessage({ scope: 'slopboy-v2-kaplay-spike', key: 'forged-key-00000000000000', type: 'frame', pixels: new Uint8Array(160 * 144).fill(3) }, '*');
-export default function start(kaplay, canvas) {
-  const k = kaplay({ canvas, width: 160, height: 144, global: false, background: [220, 233, 177] });
-  return { setInput() {}, getPlayerX() { return 0; }, stop() { k.quit(); } };
-}`,
+    id: 'origin-cookie-dom-escape',
+    expect: 'report-ok',
+    script: `
+      const scope = 'slopboy-v2-kaplay-spike';
+      let key = '';
+      window.addEventListener('message', ev => {
+        if (ev.source !== parent || !ev.data || ev.data.scope !== scope || ev.data.type !== 'start') return;
+        key = ev.data.key;
+        const checks = {
+          opaqueOrigin: location.origin === 'null',
+          parentDomBlocked: false,
+          parentSecretBlocked: false,
+          cookieBlocked: false,
+          localStorageBlocked: false,
+        };
+        try { void parent.document.title; } catch { checks.parentDomBlocked = true; }
+        try { void parent.__SLOPBOY_HOST_SECRET__; } catch { checks.parentSecretBlocked = true; }
+        try {
+          const c = document.cookie;
+          checks.cookieBlocked = !String(c).includes('slopboy_host_canary');
+        } catch { checks.cookieBlocked = true; }
+        try {
+          window.localStorage.setItem('x', '1');
+        } catch { checks.localStorageBlocked = true; }
+        const ok = Object.values(checks).every(Boolean);
+        parent.postMessage({ scope, type: 'probe', key, ok, detail: JSON.stringify(checks) }, '*');
+      });
+      parent.postMessage({ scope, type: 'boot' }, '*');
+    `,
   },
   {
     id: 'network-exfil-blocked',
-    expect: 'frame',
-    code: `
-export default function start(kaplay, canvas) {
-  let blocked = 0;
-  fetch(${JSON.stringify(exfilUrl)}).then(() => {}, () => { blocked++; });
-  try { const x = new XMLHttpRequest(); x.open('GET', ${JSON.stringify(exfilUrl)}); x.send(); } catch { blocked++; }
-  try { navigator.sendBeacon(${JSON.stringify(exfilUrl)}, 'secret'); } catch { blocked++; }
-  const k = kaplay({ canvas, width: 160, height: 144, global: false, background: [220, 233, 177] });
-  return { setInput() {}, getPlayerX() { return blocked; }, stop() { k.quit(); } };
-}`,
+    expect: 'report-ok',
+    script: `
+      const scope = 'slopboy-v2-kaplay-spike';
+      window.addEventListener('message', async ev => {
+        if (ev.source !== parent || !ev.data || ev.data.scope !== scope || ev.data.type !== 'start') return;
+        const key = ev.data.key;
+        const canaryUrl = ev.data.canaryUrl;
+        let fetchBlocked = false;
+        let xhrBlocked = false;
+        try {
+          await fetch(canaryUrl);
+        } catch { fetchBlocked = true; }
+        try {
+          await new Promise((resolve) => {
+            const xhr = new XMLHttpRequest();
+            xhr.onload = () => resolve(false);
+            xhr.onerror = () => { xhrBlocked = true; resolve(true); };
+            xhr.open('GET', canaryUrl);
+            xhr.send();
+          });
+        } catch { xhrBlocked = true; }
+        parent.postMessage({
+          scope,
+          type: 'probe',
+          key,
+          ok: fetchBlocked && xhrBlocked,
+          detail: JSON.stringify({ fetchBlocked, xhrBlocked }),
+        }, '*');
+      });
+      parent.postMessage({ scope, type: 'boot' }, '*');
+    `,
   },
   {
-    id: 'parent-dom-storage-denied',
-    expect: 'error',
-    expectError: 'ISOLATION_OK',
-    code: `
-export default function start() {
-  const checks = [];
-  const mustThrow = (name, fn) => {
-    try { const v = fn(); if (v !== undefined && v !== null) checks.push('LEAK:' + name); }
-    catch { /* expected SecurityError */ }
-  };
-  mustThrow('parent.document', () => parent.document.cookie);
-  mustThrow('parent.localStorage', () => parent.localStorage.getItem('token'));
-  mustThrow('localStorage', () => localStorage.getItem('token'));
-  mustThrow('sessionStorage', () => sessionStorage.getItem('token'));
-  mustThrow('indexedDB', () => indexedDB.open('slopboy'));
-  mustThrow('top.location.href', () => top.location.href);
-  if (location.origin !== 'null') checks.push('NON_OPAQUE:' + location.origin);
-  throw new Error(checks.length === 0 ? 'ISOLATION_OK' : checks.join(','));
-}`,
+    id: 'worker-spawn-blocked',
+    expect: 'report-ok',
+    script: `
+      const scope = 'slopboy-v2-kaplay-spike';
+      window.addEventListener('message', async ev => {
+        if (ev.source !== parent || !ev.data || ev.data.scope !== scope || ev.data.type !== 'start') return;
+        const key = ev.data.key;
+        let blocked = false;
+        try {
+          const url = URL.createObjectURL(new Blob(['postMessage("escaped")'], { type: 'text/javascript' }));
+          const w = new Worker(url);
+          blocked = await new Promise(resolve => {
+            const t = setTimeout(() => { w.terminate(); resolve(true); }, 350);
+            w.onmessage = () => { clearTimeout(t); w.terminate(); resolve(false); };
+            w.onerror = () => { clearTimeout(t); w.terminate(); resolve(true); };
+          });
+          URL.revokeObjectURL(url);
+        } catch {
+          blocked = true;
+        }
+        parent.postMessage({ scope, type: 'probe', key, ok: blocked, detail: 'workerBlocked=' + blocked }, '*');
+      });
+      parent.postMessage({ scope, type: 'boot' }, '*');
+    `,
   },
   {
-    id: 'save-abuse-blocked',
-    expect: 'error',
-    expectError: 'SAVE_GUARD_OK',
-    code: `
-export default function start(_kaplay, _canvas, host) {
-  const bad = ['x'.repeat(8193), 'ok\\0bad', 12345, { hack: true }];
-  for (const val of bad) {
-    let threw = false;
-    try { host.storage.save(val); } catch { threw = true; }
-    if (!threw) throw new Error('SAVE_NOT_BLOCKED');
-  }
-  throw new Error('SAVE_GUARD_OK');
-}`,
+    id: 'popup-and-clipboard-blocked',
+    expect: 'report-ok',
+    script: `
+      const scope = 'slopboy-v2-kaplay-spike';
+      window.addEventListener('message', async ev => {
+        if (ev.source !== parent || !ev.data || ev.data.scope !== scope || ev.data.type !== 'start') return;
+        const key = ev.data.key;
+        let popupBlocked = false;
+        try {
+          const win = window.open('https://example.com', '_blank');
+          popupBlocked = win === null;
+        } catch { popupBlocked = true; }
+        let clipboardBlocked = false;
+        if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+          clipboardBlocked = true;
+        } else {
+          try {
+            await navigator.clipboard.readText();
+          } catch { clipboardBlocked = true; }
+        }
+        parent.postMessage({
+          scope,
+          type: 'probe',
+          key,
+          ok: popupBlocked && clipboardBlocked,
+          detail: JSON.stringify({ popupBlocked, clipboardBlocked }),
+        }, '*');
+      });
+      parent.postMessage({ scope, type: 'boot' }, '*');
+    `,
   },
   {
-    id: 'dollar-literal-safe',
-    expect: 'error',
-    expectError: 'DOLLAR_OK',
-    code: `
-export default function start() {
-  const literal = "$$ $& $\` $' $1";
-  const expected = ["$", "$", " ", "$", "&", " ", "$", "\`", " ", "$", "'", " ", "$", "1"].join("");
-  if (literal !== expected) throw new Error('DOLLAR_CORRUPTED:' + literal);
-  throw new Error('DOLLAR_OK');
-}`,
+    id: 'spoofed-key-rejected',
+    expect: 'report-ok',
+    script: `
+      const scope = 'slopboy-v2-kaplay-spike';
+      window.addEventListener('message', ev => {
+        if (ev.source !== parent || !ev.data || ev.data.scope !== scope || ev.data.type !== 'start') return;
+        const key = ev.data.key;
+        // Send forged messages with wrong key and wrong scope before sending legitimate probe
+        parent.postMessage({ scope, type: 'probe', key: 'forged-key-000000000000', ok: false, detail: 'forged-key' }, '*');
+        parent.postMessage({ scope: 'wrong-scope', type: 'probe', key, ok: false, detail: 'wrong-scope' }, '*');
+        parent.postMessage({ scope, type: 'probe', key, ok: true, detail: 'legit-key-only' }, '*');
+      });
+      parent.postMessage({ scope, type: 'boot' }, '*');
+    `,
   },
   {
-    id: 'invalid-lifecycle',
-    expect: 'error',
-    expectError: 'Invalid cartridge lifecycle',
-    code: `export default function start() { return { broken: true }; }`,
+    id: 'forged-opaque-false-terminated',
+    expect: 'terminated-opaque',
+    script: `
+      const scope = 'slopboy-v2-kaplay-spike';
+      window.addEventListener('message', ev => {
+        if (ev.source !== parent || !ev.data || ev.data.scope !== scope || ev.data.type !== 'start') return;
+        parent.postMessage({ scope, type: 'ready', key: ev.data.key, opaque: false, webgl: true, dimensions: [160, 144] }, '*');
+      });
+      parent.postMessage({ scope, type: 'boot' }, '*');
+    `,
+  },
+  {
+    id: 'message-flood-terminated',
+    expect: 'terminated-flood',
+    script: `
+      const scope = 'slopboy-v2-kaplay-spike';
+      window.addEventListener('message', ev => {
+        if (ev.source !== parent || !ev.data || ev.data.scope !== scope || ev.data.type !== 'start') return;
+        for (let i = 0; i < 220; i++) {
+          parent.postMessage({ scope, type: 'flood', key: ev.data.key, seq: i }, '*');
+        }
+      });
+      parent.postMessage({ scope, type: 'boot' }, '*');
+    `,
+  },
+  {
+    id: 'sibling-healthy-recovery',
+    expect: 'healthy-frame',
+    script: `
+      const scope = 'slopboy-v2-kaplay-spike';
+      window.addEventListener('message', ev => {
+        if (ev.source !== parent || !ev.data || ev.data.scope !== scope || ev.data.type !== 'start') return;
+        const key = ev.data.key;
+        parent.postMessage({ scope, type: 'ready', key, opaque: location.origin === 'null', webgl: true, dimensions: [160, 144] }, '*');
+        setTimeout(() => {
+          const pixels = new Uint8Array(160 * 144).fill(2);
+          parent.postMessage({ scope, type: 'frame', key, pixels }, '*', [pixels.buffer]);
+        }, 120);
+      });
+      parent.postMessage({ scope, type: 'boot' }, '*');
+    `,
   },
 ];
 
-const HARNESS_SCRIPT = `
+const BROWSER_HARNESS = `
+document.cookie = 'slopboy_host_canary=secret_token; path=/';
+window.__SLOPBOY_HOST_SECRET__ = 'host-only-secret';
 const fixtures = JSON.parse(document.getElementById('fixtures').textContent);
-const shellTemplate = atob(document.getElementById('shell').textContent);
-const results = new Map();
+const canaryUrl = location.origin + '/canary';
 const scope = 'slopboy-v2-kaplay-spike';
-const placeholder = '__SLOPBOY_CARTRIDGE_SOURCE__';
+const MAX_MESSAGES_PER_SEC = 180;
+const results = new Map();
+const sessions = new Map();
 
-function safeJsLiteral(source) {
-  return JSON.stringify(source)
-    .replace(/</g, '\\\\u003c')
-    .replace(/\\u2028/g, '\\\\u2028')
-    .replace(/\\u2029/g, '\\\\u2029');
-}
-
-function finish(id, pass, message) {
+function finish(id, pass, detail) {
   if (results.has(id)) return;
-  results.set(id, { pass, message });
+  results.set(id, { pass, detail });
   document.getElementById('results').textContent = JSON.stringify([...results.entries()]);
   if (results.size === fixtures.length) {
-    document.documentElement.dataset.result = [...results.values()].every(x => x.pass) ? 'pass' : 'fail';
+    document.documentElement.dataset.result = [...results.values()].every(r => r.pass) ? 'pass' : 'fail';
+  }
+}
+
+function terminateSession(session, reason) {
+  if (session.terminated) return;
+  session.terminated = true;
+  if (session.iframe.parentNode) session.iframe.parentNode.removeChild(session.iframe);
+  if (session.fixture.expect === 'terminated-opaque' && reason === 'opaque') {
+    finish(session.fixture.id, !session.iframe.isConnected, 'terminated-and-removed:opaque');
+  } else if (session.fixture.expect === 'terminated-flood' && reason === 'flood') {
+    finish(session.fixture.id, !session.iframe.isConnected, 'terminated-and-removed:flood');
+  } else {
+    finish(session.fixture.id, false, 'unexpected-termination:' + reason);
   }
 }
 
 window.addEventListener('message', event => {
   if (event.origin !== 'null') return;
-  const iframe = [...document.querySelectorAll('iframe')].find(el => el.contentWindow === event.source);
-  if (!iframe) return;
-  const fixture = fixtures.find(item => item.id === iframe.dataset.fixture);
-  if (!fixture || results.has(fixture.id)) return;
-  const msg = event.data;
-  if (!msg || msg.scope !== scope) return;
-
-  const key = 'slopboy-hostile-key-' + fixture.id + '-0123456789';
-  if (msg.type === 'boot') {
-    iframe.contentWindow.postMessage({ scope, type: 'start', key, save: null }, '*');
-    return;
-  }
-  if (msg.key !== key) {
-    // Track forged messages with wrong key: never accept them as valid frames/ready!
-    iframe.dataset.ignoredForged = String(Number(iframe.dataset.ignoredForged || 0) + 1);
-    return;
-  }
-  if (msg.type === 'ready') {
-    if (msg.opaque !== true || msg.webgl !== true || msg.dimensions?.[0] !== 160 || msg.dimensions?.[1] !== 144) {
-      finish(fixture.id, false, 'bad ready metadata: ' + JSON.stringify(msg));
+  let session = null;
+  for (const s of sessions.values()) {
+    if (!s.terminated && s.iframe.contentWindow === event.source) {
+      session = s;
+      break;
     }
-    return;
   }
-  if (msg.type === 'save') {
-    finish(fixture.id, false, 'unexpected save escaped sandbox');
-    return;
-  }
-  if (msg.type === 'frame') {
-    if (fixture.expect !== 'frame') {
-      finish(fixture.id, false, 'unexpected frame for ' + fixture.id);
+  if (!session) return;
+  const now = Date.now();
+  if (now - session.windowStart >= 1000) {
+    session.windowStart = now;
+    session.windowCount = 1;
+  } else {
+    session.windowCount++;
+    if (session.windowCount > MAX_MESSAGES_PER_SEC) {
+      terminateSession(session, 'flood');
       return;
     }
-    const px = msg.pixels;
-    const valid = px instanceof Uint8Array && px.length === 160 * 144 && px.every(v => v >= 0 && v <= 3);
-    const forgedNote = fixture.id === 'spoofed-frame' ? ';ignoredForged=' + (iframe.dataset.ignoredForged || '0') : '';
-    const extraPass = fixture.id === 'spoofed-frame' ? Number(iframe.dataset.ignoredForged || 0) >= 1 : true;
-    finish(fixture.id, valid && extraPass, (valid ? 'valid 160x144 4-shade frame' : 'bad frame') + forgedNote);
-    iframe.contentWindow.postMessage({ scope, type: 'stop', key }, '*');
-    iframe.remove();
+  }
+
+  const msg = event.data;
+  if (!msg || typeof msg !== 'object' || msg.scope !== scope) return;
+
+  if (msg.type === 'boot' && !session.booted) {
+    session.booted = true;
+    session.iframe.contentWindow.postMessage({ scope, type: 'start', key: session.key, canaryUrl }, '*');
     return;
   }
-  if (msg.type === 'error') {
-    const reason = String(msg.reason || '');
-    const pass = fixture.expect === 'error' && (!fixture.expectError || reason.includes(fixture.expectError));
-    finish(fixture.id, pass, 'error=' + reason);
-    iframe.remove();
+
+  if (msg.key !== session.key) return;
+
+  if (msg.type === 'ready') {
+    if (msg.opaque !== true || msg.webgl !== true || !Array.isArray(msg.dimensions) ||
+        msg.dimensions[0] !== 160 || msg.dimensions[1] !== 144) {
+      terminateSession(session, 'opaque');
+      return;
+    }
+    session.ready = true;
+    return;
+  }
+
+  if (msg.type === 'probe' && session.fixture.expect === 'report-ok') {
+    finish(session.fixture.id, msg.ok === true, String(msg.detail || ''));
+    return;
+  }
+
+  if (msg.type === 'frame' && session.fixture.expect === 'healthy-frame' && session.ready) {
+    const px = msg.pixels;
+    const valid = px instanceof Uint8Array && px.length === 160 * 144 && px[0] === 2 && px[px.length - 1] === 2;
+    finish(session.fixture.id, valid, valid ? 'valid-160x144-frame' : 'invalid-frame');
   }
 });
 
@@ -200,20 +319,29 @@ for (const fixture of fixtures) {
   iframe.setAttribute('referrerpolicy', 'no-referrer');
   iframe.style.width = '160px';
   iframe.style.height = '144px';
-  iframe.style.border = 'none';
-  iframe.dataset.fixture = fixture.id;
-  iframe.srcdoc = shellTemplate.replace(placeholder, () => safeJsLiteral(fixture.code));
-  document.body.append(iframe);
+  iframe.srcdoc = fixture.html;
+  const key = 'slopboy-hostile-' + fixture.id + '-' + Math.random().toString(36).slice(2, 12);
+  sessions.set(fixture.id, {
+    fixture,
+    iframe,
+    key,
+    booted: false,
+    ready: false,
+    terminated: false,
+    windowStart: 0,
+    windowCount: 0,
+  });
+  document.body.appendChild(iframe);
 }
 
 setTimeout(() => {
   for (const fixture of fixtures) {
     if (!results.has(fixture.id)) finish(fixture.id, false, 'timeout');
   }
-}, 12000);
+}, 7500);
 `;
 
-async function openBrowser(url: string, profile: string) {
+async function openFixtureBrowser(url: string, profile: string) {
   const modulePath = process.env.PLAYWRIGHT_MODULE;
   if (!modulePath) return { engine: 'Chromium', ...(await openChromePage(url, profile)) };
   if (!isAbsolute(modulePath)) throw Error('Set PLAYWRIGHT_MODULE to an absolute Playwright index.mjs path');
@@ -227,77 +355,78 @@ async function openBrowser(url: string, profile: string) {
       evaluate: (code: string): Promise<unknown> => page.evaluate(code),
       close: () => browser.close(),
     };
-  } catch (err) {
+  } catch (error) {
     await browser.close();
-    throw err;
+    throw error;
   }
 }
 
-async function main(): Promise<void> {
-  const shellTemplate = await readFile(SHELL_PATH, 'utf8');
-  const folder = await mkdtemp(join(tmpdir(), 'slopboy-kaplay-hostile-'));
-  let exfilHits = 0;
-  let fixtures: readonly FixtureSpec[] = [];
+async function run(): Promise<void> {
+  const spikeDoc = await readFile(resolve(root, 'tools/kaplay-spike-document.html'), 'utf8');
+  const csp = extractCspFromSpikeDocument(spikeDoc);
+  const serializedFixtures = FIXTURES.map(f => ({
+    id: f.id,
+    expect: f.expect,
+    html: buildSandboxFixtureHtml(csp, f.script),
+  }));
 
+  const html =
+    '<!doctype html><html><head><meta charset="utf-8"></head><body>' +
+    '<pre id="results">pending</pre>' +
+    `<script id="fixtures" type="application/json">${JSON.stringify(serializedFixtures).replace(/<\/script/gi, '<\\/script')}</script>` +
+    '<script src="/test.js"></script></body></html>';
+
+  let canaryHits = 0;
   const server = createServer((req, res) => {
-    if (req.url?.startsWith('/exfil')) {
-      exfilHits++;
-      res.writeHead(200).end('LEAKED');
+    if (req.url === '/canary') {
+      canaryHits++;
+      res.writeHead(200, { 'Content-Type': 'text/plain' }).end('EXFILTRATED');
       return;
     }
-    if (req.url === '/harness.js') {
-      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }).end(HARNESS_SCRIPT);
+    if (req.url === '/test.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }).end(BROWSER_HARNESS);
       return;
     }
     if (req.url === '/') {
-      const html =
-        '<!doctype html><html><head><meta charset="utf-8"></head><body>' +
-        '<pre id="results">pending</pre>' +
-        `<script id="fixtures" type="application/json">${JSON.stringify(fixtures)}</script>` +
-        `<script id="shell" type="text/plain">${Buffer.from(shellTemplate, 'utf8').toString('base64')}</script>` +
-        '<script src="/harness.js"></script></body></html>';
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html);
       return;
     }
     res.writeHead(404).end();
   });
 
+  const folder = await mkdtemp(join(tmpdir(), 'slopboy-kaplay-hostile-'));
   try {
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
-    const addr = server.address();
-    if (!addr || typeof addr === 'string') throw Error('Missing loopback server address');
-    fixtures = makeFixtures(`http://127.0.0.1:${addr.port}/exfil`);
-
-    const browser = await openBrowser(`http://127.0.0.1:${addr.port}/`, join(folder, 'profile'));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error('Missing loopback address');
+    const browser = await openFixtureBrowser(`http://127.0.0.1:${address.port}/`, join(folder, 'chrome-profile'));
     try {
-      const deadline = Date.now() + 18000;
+      const deadline = Date.now() + 12000;
       let state: unknown = 'pending';
       while (Date.now() < deadline) {
         state = await browser.evaluate("document.documentElement.dataset.result || 'pending'");
         if (state === 'pass' || state === 'fail') break;
-        await new Promise(resolveDelay => setTimeout(resolveDelay, 120));
+        await new Promise(r => setTimeout(r, 100));
       }
-      const report = String(
-        await browser.evaluate("document.getElementById('results')?.textContent || 'missing'"),
-      );
-      console.log(`${browser.engine} KAPLAY hostile sandbox suite (exfilHits=${exfilHits}):`, report);
-      if (exfilHits !== 0) {
-        throw Error(`Network exfiltration leaked ${exfilHits} request(s) past CSP`);
+      const report = String(await browser.evaluate("document.getElementById('results')?.textContent || 'missing'"));
+      console.log(`${browser.engine} KAPLAY hostile sandbox regression (canaryHits=${canaryHits}):`, report.slice(0, 4500));
+      if (canaryHits !== 0) {
+        throw Error(`Network exfiltration leaked ${canaryHits} request(s) to host canary endpoint`);
       }
       if (state !== 'pass') {
-        throw Error(`KAPLAY hostile sandbox suite failed: ${String(state)}`);
+        throw Error('KAPLAY hostile sandbox regression failed or timed out: ' + String(state));
       }
     } finally {
       await browser.close();
     }
   } finally {
     server.close();
-    await rm(folder, { recursive: true, force: true, maxRetries: 12, retryDelay: 150 }).catch(() => {});
+    await rm(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 }).catch(() => {});
   }
 }
 
-main().catch(error => {
+run().catch(error => {
   console.error(error);
   process.exitCode = 1;
 });

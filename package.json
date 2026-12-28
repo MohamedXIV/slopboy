@@ -43,6 +43,7 @@
     "kaplay:spike-build": "node --experimental-strip-types tools/build-kaplay-spike.ts",
     "security:kaplay-spike": "node --experimental-strip-types tools/kaplay-browser-smoke.ts",
     "security:kaplay-host": "node --experimental-strip-types tools/kaplay-host-browser-smoke.ts",
+    "security:kaplay-hostile": "node --experimental-strip-types tools/kaplay-hostile-browser-smoke.ts",
     "template:cli": "node --experimental-strip-types tools/template-cli.ts"
   },
   "devDependencies": {
