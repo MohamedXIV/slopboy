@@ -37,8 +37,9 @@ test('buildPrivateSourceBundle produces reproducible SHA-256 digests across buil
   const lf = buildPrivateSourceBundle(validInput(VALID_TS_SOURCE.replace(/\r\n/g, '\n')));
   const crlf = buildPrivateSourceBundle(validInput(VALID_TS_SOURCE.replace(/\n/g, '\r\n')));
 
-  assert.equal(lf.status, 'ready');
-  assert.equal(crlf.status, 'ready');
+  if (lf.status !== 'ready') throw new Error(`Expected ready, got ${lf.code}`);
+  if (crlf.status !== 'ready') throw new Error(`Expected ready, got ${crlf.code}`);
+
   assert.equal(lf.bundle.format, PRIVATE_BUNDLE_FORMAT);
   assert.equal(lf.bundle.sourceDigest, crlf.bundle.sourceDigest);
   assert.equal(lf.bundle.bundleDigest, crlf.bundle.bundleDigest);
@@ -48,7 +49,8 @@ test('buildPrivateSourceBundle produces reproducible SHA-256 digests across buil
 
 test('verifyPrivateSourceBundle detects tampered output or digest', () => {
   const built = buildPrivateSourceBundle(validInput());
-  assert.equal(built.status, 'ready');
+  if (built.status !== 'ready') throw new Error(`Expected ready, got ${built.code}`);
+
   assert.equal(verifyPrivateSourceBundle(built.bundle), true);
   assert.equal(
     verifyPrivateSourceBundle({ ...built.bundle, compiledJs: built.bundle.compiledJs + '// tampered\n' }),
@@ -64,37 +66,37 @@ test('buildPrivateSourceBundle fails closed on malformed, unsafe, and oversized 
   // Malformed inputs
   for (const bad of [null, undefined, 'string', 42, []]) {
     const res = buildPrivateSourceBundle(bad);
-    assert.equal(res.status, 'failed');
+    if (res.status !== 'failed') throw new Error('Expected malformed input to fail');
     assert.equal(res.code, 'MALFORMED_INPUT');
   }
 
   // Raw payload exceeding MAX_RAW_INPUT_BYTES
   const oversized = buildPrivateSourceBundle(validInput('a'.repeat(MAX_RAW_INPUT_BYTES + 1)));
-  assert.equal(oversized.status, 'failed');
+  if (oversized.status !== 'failed') throw new Error('Expected oversized payload to fail');
   assert.equal(oversized.code, 'MALFORMED_INPUT');
 
   // Unsafe API / forbidden import
   const forbiddenImport = buildPrivateSourceBundle(
     validInput(`import fs from 'node:fs';\nexport default function setup() { return fs; }`),
   );
-  assert.equal(forbiddenImport.status, 'failed');
+  if (forbiddenImport.status !== 'failed') throw new Error('Expected forbidden import to fail');
   assert.equal(forbiddenImport.code, 'VALIDATION_FAILED');
 
   const forbiddenFetch = buildPrivateSourceBundle(
     validInput(`export default function setup() { return fetch('https://evil.example'); }`),
   );
-  assert.equal(forbiddenFetch.status, 'failed');
+  if (forbiddenFetch.status !== 'failed') throw new Error('Expected fetch call to fail');
   assert.equal(forbiddenFetch.code, 'VALIDATION_FAILED');
 
   // HTML page rejected
   const htmlInput = buildPrivateSourceBundle(validInput('<!doctype html><script>alert(1)</script>'));
-  assert.equal(htmlInput.status, 'failed');
+  if (htmlInput.status !== 'failed') throw new Error('Expected HTML input to fail');
   assert.equal(htmlInput.code, 'VALIDATION_FAILED');
 });
 
 test('runIsolatedPrivateSourceBuild tracks queued -> building -> ready|failed, timeout, crash and tamper checks', async () => {
   const ok = await runIsolatedPrivateSourceBuild(validInput());
-  assert.equal(ok.status, 'ready');
+  if (ok.status !== 'ready') throw new Error(`Expected ready, got ${ok.code}`);
   assert.equal(ok.state, 'ready');
   assert.deepEqual(
     ok.transitions.map(t => t.state),
@@ -106,7 +108,7 @@ test('runIsolatedPrivateSourceBuild tracks queued -> building -> ready|failed, t
     timeoutMs: 15,
     execute: () => new Promise(() => {}),
   });
-  assert.equal(timedOut.status, 'failed');
+  if (timedOut.status !== 'failed') throw new Error('Expected timeout to fail');
   assert.equal(timedOut.state, 'failed');
   assert.equal(timedOut.code, 'TIMEOUT');
   assert.deepEqual(
@@ -120,7 +122,7 @@ test('runIsolatedPrivateSourceBuild tracks queued -> building -> ready|failed, t
       throw new Error('simulated worker crash');
     },
   });
-  assert.equal(crashed.status, 'failed');
+  if (crashed.status !== 'failed') throw new Error('Expected crash to fail');
   assert.equal(crashed.state, 'failed');
   assert.equal(crashed.code, 'CRASH');
   assert.deepEqual(
@@ -148,7 +150,7 @@ test('runIsolatedPrivateSourceBuild tracks queued -> building -> ready|failed, t
       },
     }),
   });
-  assert.equal(tampered.status, 'failed');
+  if (tampered.status !== 'failed') throw new Error('Expected tampered bundle to fail');
   assert.equal(tampered.code, 'CRASH');
 });
 
