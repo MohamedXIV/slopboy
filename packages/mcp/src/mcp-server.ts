@@ -92,6 +92,12 @@ const submissionId = {
   pattern: UUID_PATTERN.source,
   maxLength: 36,
 } as const;
+const gameIdProperty = {
+  type: 'string',
+  description: 'Optional existing owned game UUID to save a new revision (cross-client continuation). Omit to create a new private game.',
+  pattern: UUID_PATTERN.source,
+  maxLength: 36,
+} as const;
 const sourceLanguage = {
   type: 'string',
   description: 'Language of the complete game entrypoint.',
@@ -183,7 +189,7 @@ export const MCP_TOOLS = Object.freeze<McpToolDefinition[]>([
   },
   {
     name: 'create_game_draft',
-    description: 'Saves a validated private source draft, not a playable game. Requires mcp:write and a verified account. Use the maintained device and KAPLAY template; reuse submissionId on retries. Never accepts user IDs.',
+    description: 'Saves a validated private source draft (or a new revision on an existing owned game via gameId), not a playable game. Requires mcp:write and a verified account. Use the maintained device and KAPLAY template; reuse submissionId on retries. Never accepts user IDs.',
     requiresScope: 'mcp:write',
     inputSchema: {
       type: 'object',
@@ -193,6 +199,7 @@ export const MCP_TOOLS = Object.freeze<McpToolDefinition[]>([
         title, sourceCode, deviceProfile,
         deviceRevision: {type: 'string', description: 'Exact revision returned by get_device_specs', maxLength: 80},
         submissionId, language: sourceLanguage,
+        gameId: gameIdProperty,
       },
       required: ['engineId', 'title', 'sourceCode', 'deviceProfile', 'deviceRevision', 'submissionId', 'language'],
     },
@@ -246,6 +253,7 @@ function draftUnavailable() {
 
 export interface DraftSaveRequest {
   readonly ownerId: string;
+  readonly gameId?: string;
   readonly title: string;
   readonly engineId: string;
   readonly engineVersion: string;
@@ -591,6 +599,7 @@ async function executeTool(
       const engineId = String(args.engineId || '');
       const title = typeof args.title === 'string' ? args.title.trim() : '';
       const sourceCode = typeof args.sourceCode === 'string' ? args.sourceCode : '';
+      const targetGameId = typeof args.gameId === 'string' ? args.gameId : undefined;
       if (!options.onSaveDraft) throw draftUnavailable();
 
       const profile = getV2HardwareProfile(String(args.deviceProfile));
@@ -607,6 +616,7 @@ async function executeTool(
 
       const receipt = await options.onSaveDraft({
         ownerId: subject.userId,
+        ...(targetGameId ? { gameId: targetGameId } : {}),
         title, engineId, engineVersion: PRIVATE_SOURCE_TEMPLATE.version,
         deviceProfile: profile.id, deviceRevision: profile.revision,
         submissionId: String(args.submissionId), language, sourceCode,
@@ -620,6 +630,7 @@ async function executeTool(
       }
       if (!UUID_PATTERN.test(receipt.gameId) || !UUID_PATTERN.test(receipt.revisionId) ||
           receipt.gameId === receipt.revisionId ||
+          (targetGameId && receipt.gameId !== targetGameId) ||
           receipt.checksum !== createHash('sha256').update(sourceCode, 'utf8').digest('hex')) {
         return {ok: false, error: 'PRIVATE_STORAGE_UNAVAILABLE'};
       }
@@ -627,6 +638,7 @@ async function executeTool(
         ok: true,
         gameId: receipt.gameId,
         revisionId: receipt.revisionId,
+        isContinuation: Boolean(targetGameId),
         checksum: receipt.checksum,
         ownerId: subject.userId,
         title,
@@ -634,7 +646,9 @@ async function executeTool(
         deviceProfile: profile.id,
         deviceRevision: profile.revision,
         status: 'stored_validated',
-        message: 'Private source draft saved. Build and safe preview are separate gates.',
+        message: targetGameId
+          ? 'New private revision saved on existing game. Build and safe preview are separate gates.'
+          : 'Private source draft saved. Build and safe preview are separate gates.',
       };
     }
 
