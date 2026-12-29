@@ -28,6 +28,37 @@ import './v2-library.css';
 type PublicGame={gameId:string;title:string;genre:string;description:string;playable:boolean};
 type CatalogRow={id:string;title:string;genre:string;description:string|null};
 
+const KAPLAY_SHOWCASE_GAMES = [
+  {
+    id: 'crypt-blade',
+    gameId: 'b4c8e1f2-3a7d-4e91-9b52-8f60a1c3d401',
+    title: 'Crypt Blade',
+    genre: 'Action Dungeon',
+    description: '4-room dungeon adventure with directional sword slashes, invulnerable dash, locked Sanctum gate, and Crypt Warden boss battle.',
+  },
+  {
+    id: 'sky-climber',
+    gameId: 'c7f3a9d1-8e25-4b6c-8a41-5e9d2c70b603',
+    title: 'Sky Climber',
+    genre: 'Platformer',
+    description: '3-stage scrolling platformer with double jump, air dash, moving platforms, spring pads, checkpoints, and combo coins.',
+  },
+  {
+    id: 'gem-miner',
+    gameId: '39b1f7c2-9a4d-45e8-b8c1-6204d9c3a810',
+    title: 'Gem Miner',
+    genre: 'Arcade',
+    description: 'Classic KAPLAY sandbox showcase: collect gems on Slopboy-1000 with persistent high scores.',
+  },
+  {
+    id: 'star-hopper',
+    gameId: '7a4e2c18-5f3b-4d90-a612-8b3d1e4f9c20',
+    title: 'Star Hopper',
+    genre: 'Arcade',
+    description: 'Weave through drifting meteors and collect star beacons with boost and vertical hop maneuvers.',
+  },
+] as const;
+
 export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled:boolean}){
   const [games,setGames]=useState<PublicGame[]>([]),[offline,setOffline]=useState<InstalledGame[]>([]);
   const [savedIds,setSavedIds]=useState<string[]>([]),[myGames,setMyGames]=useState<CatalogRow[]|null|undefined>(undefined);
@@ -268,6 +299,37 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
           </article>;
         })}</div>
         {cursor&&<div className="v2-library-more"><Button variant="secondary" onPress={()=>void loadCatalog(cursor)}>Load more</Button></div>}
+      </section>
+
+      <section aria-labelledby="kaplay-lab-heading" className="v2-shelf">
+        <div className="v2-shelf-heading">
+          <h2 id="kaplay-lab-heading" className="inline-flex items-center gap-2">
+            <SparklesIcon className="text-accent" />
+            KAPLAY Engine Lab <span>{KAPLAY_SHOWCASE_GAMES.length} experimental games</span>
+          </h2>
+          <span>Vetted KAPLAY cartridges powered by the Hybrid Sound Bank</span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{KAPLAY_SHOWCASE_GAMES.map((game,index)=>(
+          <Card key={game.id} className="overflow-hidden">
+            <Card.Content className="flex flex-col sm:flex-row gap-4 p-4">
+              <Link className="shrink-0" href={`/labs/kaplay-host?cartridge=${game.id}`} aria-label={`Play ${game.title} in KAPLAY Lab`}>
+                <V2CartridgeArt id={game.gameId} title={game.title} emblem={makeCartridgeEmblem(game.title)} index={index + 4}/>
+              </Link>
+              <div className="v2-library-card-details flex-1">
+                <div className="v2-library-title">
+                  <h3>{game.title}</h3>
+                  <Chip variant="secondary" color="accent">Experimental · {game.genre}</Chip>
+                </div>
+                <p>{game.description}</p>
+                <div className="v2-library-actions mt-3">
+                  <V2ActionLink className="v2-library-play" variant="primary" size="sm" href={`/labs/kaplay-host?cartridge=${game.id}`}>
+                    <span className="inline-flex items-center gap-1.5"><PlayIcon /> Play in KAPLAY Lab</span>
+                  </V2ActionLink>
+                </div>
+              </div>
+            </Card.Content>
+          </Card>
+        ))}</div>
       </section>
 
       <div className="v2-library-secondary-grid">

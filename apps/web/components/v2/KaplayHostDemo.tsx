@@ -51,7 +51,9 @@ const KEYS: Record<string, InputName> = {
 };
 const CONTROLS: readonly InputName[] = ['UP', 'LEFT', 'RIGHT', 'DOWN', 'A', 'B', 'START', 'SELECT'];
 
-export default function KaplayHostDemo() {
+export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?: string }) {
+  const defaultCartridge: CartridgeKey =
+    VETTED_CARTRIDGES.find(c => c.id === initialCartridge)?.id ?? 'gem-miner';
   const sandbox = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const session = useRef<HostSession | null>(null);
@@ -59,7 +61,7 @@ export default function KaplayHostDemo() {
   const held = useRef(new Set<InputName>());
   const lastFrame = useRef<Uint8Array | null>(null);
   const paletteRef = useRef<V2PaletteId>('moss');
-  const [cartridgeId, setCartridgeId] = useState<CartridgeKey>('gem-miner');
+  const [cartridgeId, setCartridgeId] = useState<CartridgeKey>(defaultCartridge);
   const [palette, setPalette] = useState<V2PaletteId>('moss');
   const [muted, setMuted] = useState(false);
   const [state, setState] = useState('booting');

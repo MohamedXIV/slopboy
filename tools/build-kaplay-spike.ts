@@ -18,12 +18,42 @@ const literal = (source: string) => JSON.stringify(source)
   .replace(/\u2028/g, "\\u2028")
   .replace(/\u2029/g, "\\u2029");
 
-export async function buildKaplaySpike(): Promise<{bytes:number; codeBytes:number; runtimeBytes:number; sha256:string}> {
+let cachedEnginePromise: Promise<string> | null = null;
+
+async function loadKaplayEngineSource(): Promise<string> {
+  if (cachedEnginePromise) return cachedEnginePromise;
+  cachedEnginePromise = (async () => {
+    const candidates = [
+      resolve(root, "node_modules/kaplay/dist/kaplay.mjs"),
+      resolve(root, "apps/web/node_modules/kaplay/dist/kaplay.mjs"),
+    ];
+    for (const candidate of candidates) {
+      try {
+        return await readFile(candidate, "utf8");
+      } catch {
+        // Fall through to next candidate or checked-in runtime shell fallback.
+      }
+    }
+    const existingShell = await readFile(resolve(root, "apps/web/public/v2/kaplay-runtime-shell.html"), "utf8");
+    const match = existingShell.match(/const engineSource = ("(?:[^"\\]|\\.)*");/);
+    if (!match) {
+      throw Error("KAPLAY engine source unavailable in node_modules and kaplay-runtime-shell.html");
+    }
+    const extracted: unknown = JSON.parse(match[1]);
+    if (typeof extracted !== "string" || extracted.length < 10_000) {
+      throw Error("Extracted KAPLAY engine source is invalid");
+    }
+    return extracted;
+  })();
+  return cachedEnginePromise;
+}
+
+export async function buildKaplaySpike(preloadedEngine?: string): Promise<{bytes:number; codeBytes:number; runtimeBytes:number; sha256:string}> {
   const [manifestText, game, shell, engine] = await Promise.all([
     readFile(resolve(root, "examples/kaplay-spike/manifest.json"), "utf8"),
     readFile(resolve(root, "examples/kaplay-spike/game.mjs"), "utf8"),
     readFile(resolve(root, "tools/kaplay-spike-document.html"), "utf8"),
-    readFile(resolve(root, "node_modules/kaplay/dist/kaplay.mjs"), "utf8")
+    preloadedEngine ? Promise.resolve(preloadedEngine) : loadKaplayEngineSource()
   ]);
   const manifest = JSON.parse(manifestText);
   const hardware = V2_DEVICE_1000;
@@ -51,13 +81,12 @@ export async function buildKaplaySpike(): Promise<{bytes:number; codeBytes:numbe
   return {bytes:Buffer.byteLength(html), codeBytes, runtimeBytes, sha256:createHash("sha256").update(html).digest("hex")};
 }
 
-async function buildVettedKaplayExample(exampleDir: string, outputFile: string, label: string): Promise<void> {
+async function buildVettedKaplayExample(exampleDir: string, outputFile: string, label: string, engine: string): Promise<void> {
   // Vetted, bundled local examples only — never a user-upload compiler.
-  const [manifestText, source, shell, engine] = await Promise.all([
+  const [manifestText, source, shell] = await Promise.all([
     readFile(resolve(root, exampleDir, "manifest.json"), "utf8"),
     readFile(resolve(root, exampleDir, "src/game.ts"), "utf8"),
     readFile(resolve(root, "tools/kaplay-spike-document.html"), "utf8"),
-    readFile(resolve(root, "node_modules/kaplay/dist/kaplay.mjs"), "utf8")
   ]);
   const { engine: descriptor } = validateManifestV2(JSON.parse(manifestText));
   if (descriptor.id !== "kaplay" || descriptor.version !== engineVersion) throw Error(`Unexpected ${label} engine`);
@@ -76,11 +105,8 @@ async function buildVettedKaplayExample(exampleDir: string, outputFile: string, 
   await writeFile(path, html, "utf8");
 }
 
-async function buildKaplayRuntimeShell(): Promise<void> {
-  const [shell, engine] = await Promise.all([
-    readFile(resolve(root, "tools/kaplay-spike-document.html"), "utf8"),
-    readFile(resolve(root, "node_modules/kaplay/dist/kaplay.mjs"), "utf8"),
-  ]);
+async function buildKaplayRuntimeShell(engine: string): Promise<void> {
+  const shell = await readFile(resolve(root, "tools/kaplay-spike-document.html"), "utf8");
   if (!shell.includes("__KAPLAY_ENGINE_SOURCE__") || !shell.includes("__SLOPBOY_CARTRIDGE_SOURCE__")) {
     throw Error("KAPLAY runtime shell template is incomplete");
   }
@@ -91,13 +117,16 @@ async function buildKaplayRuntimeShell(): Promise<void> {
   await writeFile(path, html, "utf8");
 }
 
-Promise.all([
-  buildKaplaySpike(),
-  buildVettedKaplayExample("examples/kaplay-gem-miner", "apps/web/public/v2/kaplay-gem-miner.html", "Gem Miner"),
-  buildVettedKaplayExample("examples/kaplay-star-hopper", "apps/web/public/v2/kaplay-star-hopper.html", "Star Hopper"),
-  buildVettedKaplayExample("examples/kaplay-crypt-blade", "apps/web/public/v2/kaplay-crypt-blade.html", "Crypt Blade"),
-  buildVettedKaplayExample("examples/kaplay-sky-climber", "apps/web/public/v2/kaplay-sky-climber.html", "Sky Climber"),
-  buildKaplayRuntimeShell(),
-])
+loadKaplayEngineSource()
+  .then((engine) =>
+    Promise.all([
+      buildKaplaySpike(engine),
+      buildVettedKaplayExample("examples/kaplay-gem-miner", "apps/web/public/v2/kaplay-gem-miner.html", "Gem Miner", engine),
+      buildVettedKaplayExample("examples/kaplay-star-hopper", "apps/web/public/v2/kaplay-star-hopper.html", "Star Hopper", engine),
+      buildVettedKaplayExample("examples/kaplay-crypt-blade", "apps/web/public/v2/kaplay-crypt-blade.html", "Crypt Blade", engine),
+      buildVettedKaplayExample("examples/kaplay-sky-climber", "apps/web/public/v2/kaplay-sky-climber.html", "Sky Climber", engine),
+      buildKaplayRuntimeShell(engine),
+    ]),
+  )
   .then(([meta]) => console.log("KAPLAY pinned sandboxes", meta))
   .catch(error => {console.error(error); process.exitCode = 1;});
