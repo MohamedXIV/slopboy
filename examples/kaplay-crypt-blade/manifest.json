@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "gameId": "b4c8e1f2-3a7d-4e91-9b52-8f60a1c3d401",
+  "revisionId": "e9a2d5c8-6b14-4f3a-a87c-2d4e9b10f502",
+  "title": "Crypt Blade",
+  "deviceProfile": "slopboy-1000",
+  "engine": {
+    "id": "kaplay",
+    "version": "3001.0.19",
+    "adapterProtocol": 1
+  },
+  "entrypoint": "src/game.ts",
+  "assets": [],
+  "controls": ["UP", "DOWN", "LEFT", "RIGHT", "A", "B", "START", "SELECT"]
+}

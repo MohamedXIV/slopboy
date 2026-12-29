@@ -26,6 +26,20 @@ const VETTED_CARTRIDGES = [
     revisionId: 'd1e2f3a4-5678-49ab-8cde-0123456789ab',
     sandboxUrl: '/v2/kaplay-star-hopper.html',
   },
+  {
+    id: 'crypt-blade',
+    title: 'Crypt Blade',
+    gameId: 'b4c8e1f2-3a7d-4e91-9b52-8f60a1c3d401',
+    revisionId: 'e9a2d5c8-6b14-4f3a-a87c-2d4e9b10f502',
+    sandboxUrl: '/v2/kaplay-crypt-blade.html',
+  },
+  {
+    id: 'sky-climber',
+    title: 'Sky Climber',
+    gameId: 'c7f3a9d1-8e25-4b6c-8a41-5e9d2c70b603',
+    revisionId: 'f2b6d8e4-1c93-4a75-b619-3a8f4e21c704',
+    sandboxUrl: '/v2/kaplay-sky-climber.html',
+  },
 ] as const;
 
 type CartridgeKey = (typeof VETTED_CARTRIDGES)[number]['id'];

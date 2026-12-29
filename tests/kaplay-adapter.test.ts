@@ -110,6 +110,41 @@ test('Star Hopper second KAPLAY cartridge validates and packages deterministical
   assert.ok(verifyCartridgeDigest(pkg));
 });
 
+test('Crypt Blade and Sky Climber showcase KAPLAY cartridges validate, use Sound Bank SFX, and package deterministically', async () => {
+  const showcases = [
+    { dir: 'examples/kaplay-crypt-blade', title: 'Crypt Blade', expectedSfx: ['sword', 'dash', 'boss_warn', 'win'] },
+    { dir: 'examples/kaplay-sky-climber', title: 'Sky Climber', expectedSfx: ['jump', 'double_jump', 'checkpoint', 'level_up'] },
+  ] as const;
+
+  for (const showcase of showcases) {
+    const manifestRaw = await readFile(resolve(root, showcase.dir, 'manifest.json'), 'utf8');
+    const gameSource = await readFile(resolve(root, showcase.dir, 'src/game.ts'), 'utf8');
+    const { manifest: validatedManifest, engine, hardware } = validateManifestV2(JSON.parse(manifestRaw));
+
+    assert.equal(validatedManifest.title, showcase.title);
+    assert.equal(engine.id, 'kaplay');
+    assert.equal(engine.version, '3001.0.19');
+    assert.equal(hardware.id, 'slopboy-1000');
+    assert.deepEqual(validatedManifest.controls, ['UP', 'DOWN', 'LEFT', 'RIGHT', 'A', 'B', 'START', 'SELECT']);
+    assert.doesNotThrow(() => validateCartridgeSource(gameSource, engine));
+
+    assert.ok(gameSource.includes('playSfx'));
+    for (const sfxId of showcase.expectedSfx) {
+      assert.ok(gameSource.includes(`'${sfxId}'`), `${showcase.title} should trigger ${sfxId} SFX`);
+    }
+
+    const pkg = packCartridgeV2({
+      manifest: validatedManifest,
+      entrypointSource: gameSource,
+      assets: [],
+    });
+
+    assert.equal(pkg.format, 'slopboy-cartridge-v2');
+    assert.ok(/^[0-9a-f]{64}$/.test(pkg.digest));
+    assert.ok(verifyCartridgeDigest(pkg));
+  }
+});
+
 test('KaplayEngineAdapter handles lifecycle, input, frame delivery, audio bridge and save persistence', async () => {
   let submittedFrame: Uint8Array | null = null;
   let savedValue: string | null = null;
