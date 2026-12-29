@@ -26,8 +26,7 @@ export default async function SignInPage({searchParams}:{searchParams:Promise<{c
 
   return (
     <main className="sb-auth-page flex flex-col items-center gap-6">
-      <SlopboyAuthPanel
-        titleId="sb-auth-title"
+      <SlopboyAuthPanel titleId="sb-auth-title"
         secondary={
           <V2TextLink href="/auth/activate" className="inline-flex items-center gap-1.5">
             <SparklesIcon /> Have an invitation? Activate your account
