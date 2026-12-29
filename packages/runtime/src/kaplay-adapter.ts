@@ -24,6 +24,13 @@ import {
   type InputName,
 } from './host-api.ts';
 import { validateFrame } from './protocol.ts';
+import {
+  SFX_DEFAULT_GAIN,
+  SFX_MAX_GAIN,
+  SFX_MAX_PITCH,
+  SFX_MIN_PITCH,
+  isValidSoundEffectId,
+} from './sound-bank.ts';
 
 export const KAPLAY_ENGINE_ID = 'kaplay';
 export const KAPLAY_ENGINE_VERSION = '3001.0.19';
@@ -91,6 +98,7 @@ export interface KaplayDiagnostics {
   readonly averageCaptureMs: number;
   readonly invalidFrames: number;
   readonly audioTones: number;
+  readonly audioSfx: number;
   readonly messagesReceived: number;
   readonly rejectedMessages: number;
   readonly terminated: boolean;
@@ -136,6 +144,7 @@ export class KaplayEngineAdapter implements EngineAdapter {
   private _invalidFrames = 0;
   private _consecutiveInvalidFrames = 0;
   private _audioTones = 0;
+  private _audioSfx = 0;
   private _messagesReceived = 0;
   private _rejectedMessages = 0;
   private _msgWindowStartMs = 0;
@@ -162,6 +171,7 @@ export class KaplayEngineAdapter implements EngineAdapter {
       averageCaptureMs: this._totalFrames > 0 ? this._totalCaptureMs / this._totalFrames : 0,
       invalidFrames: this._invalidFrames,
       audioTones: this._audioTones,
+      audioSfx: this._audioSfx,
       messagesReceived: this._messagesReceived,
       rejectedMessages: this._rejectedMessages,
       terminated: this._terminated,
@@ -175,6 +185,7 @@ export class KaplayEngineAdapter implements EngineAdapter {
     this._terminated = false;
     this._consecutiveInvalidFrames = 0;
     this._audioTones = 0;
+    this._audioSfx = 0;
     this._messagesReceived = 0;
     this._rejectedMessages = 0;
     this._msgWindowStartMs = 0;
@@ -378,6 +389,11 @@ export class KaplayEngineAdapter implements EngineAdapter {
       return;
     }
 
+    if (payload.type === 'sfx' && this._running) {
+      this.handleSfxMessage(payload);
+      return;
+    }
+
     if (payload.type === 'error') {
       this.terminate(sanitizeSandboxReason(payload.reason));
       return;
@@ -518,6 +534,44 @@ export class KaplayEngineAdapter implements EngineAdapter {
     this._audioTones++;
 
     this._host.audio?.playTone({ freq, durationMs, wave, gain });
+    this._options.onDiagnostics?.(this.diagnostics);
+  }
+
+  private handleSfxMessage(msg: Record<string, unknown>): void {
+    if (!this._host || this._terminated || !this._isOpaque) {
+      this._rejectedMessages++;
+      return;
+    }
+    const id = msg.id;
+    const gain = msg.gain ?? SFX_DEFAULT_GAIN;
+    const pitch = msg.pitch ?? 1;
+
+    if (
+      !isValidSoundEffectId(id) ||
+      typeof gain !== 'number' ||
+      !Number.isFinite(gain) ||
+      gain <= 0 ||
+      gain > SFX_MAX_GAIN ||
+      typeof pitch !== 'number' ||
+      !Number.isFinite(pitch) ||
+      pitch < SFX_MIN_PITCH ||
+      pitch > SFX_MAX_PITCH
+    ) {
+      this._rejectedMessages++;
+      this._host.diagnostics.reportError('Rejected invalid KAPLAY sound effect');
+      return;
+    }
+
+    const now = Date.now();
+    const minInterval = this._options.minAudioIntervalMs ?? KAPLAY_DEFAULT_MIN_AUDIO_INTERVAL_MS;
+    if (now - this._lastAudioAtMs < minInterval) {
+      this._rejectedMessages++;
+      return;
+    }
+    this._lastAudioAtMs = now;
+    this._audioSfx++;
+
+    this._host.audio?.playSfx?.({ id, gain, pitch });
     this._options.onDiagnostics?.(this.diagnostics);
   }
 
