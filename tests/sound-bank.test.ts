@@ -93,8 +93,8 @@ test('KaplayEngineAdapter validates, forwards, and rate-limits named sfx message
     diagnostics: {
       engineId: 'kaplay',
       engineVersion: '3001.0.19',
-      gameId: 'sfx-test',
-      revisionId: 'rev-1',
+      gameId: '11111111-1111-4111-8111-111111111111',
+      revisionId: '22222222-2222-4222-8222-222222222222',
       reportError: (err) => {
         reportedError = String(err);
       },
@@ -163,8 +163,8 @@ test('HostSession honors mute state for playSfx and tracks audioSfx metric', asy
   let bridgeRef: HostBridge | null = null;
 
   const session = new HostSession({
-    gameId: 'sfx-session-test',
-    revisionId: 'rev-1',
+    gameId: '11111111-1111-4111-8111-111111111111',
+    revisionId: '22222222-2222-4222-8222-222222222222',
     hardware: V2_DEVICE_1000,
     adapter: {
       engineId: 'mock',
