@@ -148,7 +148,7 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
                 <ShieldCheckIcon className="text-accent" /> Cloud saves
               </strong>
               <Chip variant="secondary" color={cloudBackupsEnabled?'accent':'default'}>
-                {cloudBackupsEnabled?'Manual backups':'Local-first'}
+                {cloudBackupsEnabled?'Manual backups':'Not connected'}
               </Chip>
             </div>
             {cloudBackupsEnabled ? <>
