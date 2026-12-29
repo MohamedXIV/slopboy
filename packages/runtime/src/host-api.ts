@@ -17,6 +17,7 @@ import {
   createGameSaveService,
 } from './save-store.ts';
 import type { V2HardwareProfile } from '../../hardware/src/v2.ts';
+import type { HostSfxRequest } from './sound-bank.ts';
 
 export type HostLifecycleState =
   | 'uninitialized'
@@ -50,6 +51,7 @@ export interface HostAudioTone {
 
 export interface HostAudioBridge {
   playTone(tone: HostAudioTone): void;
+  playSfx?(sfx: HostSfxRequest): void;
   setMuted(muted: boolean): void;
   isMuted(): boolean;
 }
@@ -106,6 +108,7 @@ export interface HostSessionMetrics {
   inputTransitions: number;
   saveOperations: number;
   audioTones: number;
+  audioSfx: number;
   stateTransitions: number;
 }
 
@@ -128,6 +131,7 @@ export interface HostSessionOptions {
   readonly muted?: boolean;
   readonly onFrame?: (pixels: Uint8Array) => void;
   readonly onTone?: (tone: HostAudioTone) => void;
+  readonly onSfx?: (sfx: HostSfxRequest) => void;
   readonly onStateChange?: (state: HostLifecycleState, detail?: string) => void;
   readonly onError?: (error: Error) => void;
 }
@@ -149,6 +153,7 @@ export class HostSession {
   private _pressedButtons = new Set<InputName>();
   private readonly _onFrame?: (pixels: Uint8Array) => void;
   private readonly _onTone?: (tone: HostAudioTone) => void;
+  private readonly _onSfx?: (sfx: HostSfxRequest) => void;
   private readonly _onStateChange?: (state: HostLifecycleState, detail?: string) => void;
   private readonly _onError?: (error: Error) => void;
   private readonly _saveService: { read(): Promise<string | null>; write(value: string | null): Promise<void> };
@@ -159,6 +164,7 @@ export class HostSession {
     inputTransitions: 0,
     saveOperations: 0,
     audioTones: 0,
+    audioSfx: 0,
     stateTransitions: 0,
   };
 
@@ -171,6 +177,7 @@ export class HostSession {
     this._muted = options.muted ?? false;
     this._onFrame = options.onFrame;
     this._onTone = options.onTone;
+    this._onSfx = options.onSfx;
     this._onStateChange = options.onStateChange;
     this._onError = options.onError;
 
@@ -254,6 +261,11 @@ export class HostSession {
           if (this._state !== 'running' || this._muted) return;
           this._metrics.audioTones++;
           this._onTone?.(tone);
+        },
+        playSfx: (sfx: HostSfxRequest) => {
+          if (this._state !== 'running' || this._muted) return;
+          this._metrics.audioSfx++;
+          this._onSfx?.(sfx);
         },
         setMuted: (muted: boolean) => this.setMuted(muted),
         isMuted: () => this._muted,

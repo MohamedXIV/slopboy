@@ -17,6 +17,7 @@
     "./save-capabilities": "./src/save-capabilities.ts",
     "./save-slots": "./src/save-slots.ts",
     "./cloud-snapshot": "./src/cloud-snapshot.ts",
-    "./cloud-sync-intent": "./src/cloud-sync-intent.ts"
+    "./cloud-sync-intent": "./src/cloud-sync-intent.ts",
+    "./sound-bank": "./src/sound-bank.ts"
   }
 }

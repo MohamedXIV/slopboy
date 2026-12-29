@@ -10,7 +10,8 @@ import {
 import {Alert, Button, Card, Chip, Spinner} from '@heroui/react';
 import {V2_DEVICE_1000, V2_LCD_PALETTES, type V2PaletteId} from '@slopboy/hardware/v2';
 import {rasterizeFrame} from '@slopboy/runtime/protocol';
-import {HostSession, type InputName} from '@slopboy/runtime/host-api';
+import {HostSession, type HostAudioTone, type InputName} from '@slopboy/runtime/host-api';
+import {createSlopboySoundEngine, type HostSfxRequest, type SlopboySoundEngine} from '@slopboy/runtime/sound-bank';
 import {
   KaplayEngineAdapter,
   isVettedKaplaySandboxDocument,
@@ -73,6 +74,7 @@ export default function PrivateKaplayPreview({
   const sandboxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sessionRef = useRef<HostSession | null>(null);
+  const soundEngineRef = useRef<SlopboySoundEngine | null>(null);
   const heldRef = useRef(new Set<InputName>());
   const lastFrameRef = useRef<Uint8Array | null>(null);
   const paletteRef = useRef<V2PaletteId>('moss');
@@ -211,6 +213,18 @@ export default function PrivateKaplayPreview({
           onFrame: (pixels) => {
             lastFrameRef.current = new Uint8Array(pixels);
             paint(pixels);
+          },
+          onTone: (tone: HostAudioTone) => {
+            if (!soundEngineRef.current) {
+              soundEngineRef.current = createSlopboySoundEngine({mode: 'hybrid'});
+            }
+            soundEngineRef.current.playTone(tone);
+          },
+          onSfx: (sfx: HostSfxRequest) => {
+            if (!soundEngineRef.current) {
+              soundEngineRef.current = createSlopboySoundEngine({mode: 'hybrid'});
+            }
+            soundEngineRef.current.playSfx(sfx);
           },
           onStateChange: (next) => {
             if (live) setRuntimeState(next);
