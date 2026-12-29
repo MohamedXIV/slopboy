@@ -1,8 +1,8 @@
 'use client';
 
-import {useEffect,useState} from 'react';
+import {useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
-import {Alert,Button,Card,Chip,Spinner} from '@heroui/react';
+import {Alert,Button,Card,Chip,Input,Spinner,TextField} from '@heroui/react';
 import {listOfflineGames,type InstalledGame} from './offline-install';
 import {listLocalSaveGameIds} from './local-save-discovery';
 import LocalGameSaves from './LocalGameSaves';
@@ -14,10 +14,20 @@ import {V2ActionLink,V2TextLink} from './V2RouteControls';
 import {listLocalSnapshots,saveLocalSnapshot,restoreLocalSnapshot,deleteLocalSnapshot,LOCAL_SNAPSHOT_SLOTS,
   type LocalSnapshot} from './local-save-slots';
 import OfflineInstallControl from './OfflineInstallControl';
+import {
+  CartridgeIcon,
+  GamepadIcon,
+  makeCartridgeEmblem,
+  PlayIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+} from '../auth/DashboardIcons';
+import '../auth/dashboard-studio.css';
 import './v2-library.css';
 
 type PublicGame={gameId:string;title:string;genre:string;description:string;playable:boolean};
 type CatalogRow={id:string;title:string;genre:string;description:string|null};
+
 export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled:boolean}){
   const [games,setGames]=useState<PublicGame[]>([]),[offline,setOffline]=useState<InstalledGame[]>([]);
   const [savedIds,setSavedIds]=useState<string[]>([]),[myGames,setMyGames]=useState<CatalogRow[]|null|undefined>(undefined);
@@ -30,7 +40,10 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
   const [openSaves,setOpenSaves]=useState<string|null>(null);
   const [pending,setPending]=useState<string|null>(null);
   const [notice,setNotice]=useState('');
+  const [selectedGenre,setSelectedGenre]=useState<string>('All');
+  const [searchQuery,setSearchQuery]=useState('');
   const {theme}=useV2Theme();
+
   async function loadCatalog(next?:string){
     try{
       const response=await fetch('/api/games?limit=24'+(next?'&cursor='+encodeURIComponent(next):''),{cache:'no-store'});
@@ -73,6 +86,22 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
     });
     return()=>cancelAnimationFrame(handle);
   },[games]);
+
+  const genres=useMemo(()=>{
+    const unique=new Set<string>();
+    for(const game of games){if(game.genre)unique.add(game.genre);}
+    return ['All',...Array.from(unique).sort()];
+  },[games]);
+
+  const filteredGames=useMemo(()=>{
+    const q=searchQuery.trim().toLowerCase();
+    return games.filter(game=>{
+      if(selectedGenre!=='All'&&game.genre!==selectedGenre)return false;
+      if(!q)return true;
+      return game.title.toLowerCase().includes(q)||game.genre.toLowerCase().includes(q)||game.description.toLowerCase().includes(q);
+    });
+  },[games,selectedGenre,searchQuery]);
+
   async function expandSaves(gameId:string){
     if(openSaves===gameId){setOpenSaves(null);return;}
     setOpenSaves(gameId);setNotice('');
@@ -91,6 +120,7 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
     }catch(error){setNotice(error instanceof Error?error.message:'Unable to access local saves.');}
     finally{setPending(null);}
   }
+
   return <main className="v2-library" data-v2-theme={theme}>
     <div className="v2-library-inner">
       <div className="v2-library-intro">
@@ -98,11 +128,25 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
           <p className="v2-library-eyebrow">YOUR CARTRIDGE SHELF / FIRST COLLECTION</p>
           <h1>Pick a world.<br/><em>Insert a cartridge.</em></h1>
           <p>Discover reviewed public games. Play history and local saves stay on this device.</p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <V2ActionLink href="/ai" variant="primary" size="sm">
+              <span className="inline-flex items-center gap-1.5">
+                <SparklesIcon /> Build your own with AI
+              </span>
+            </V2ActionLink>
+            <V2ActionLink href="/dashboard" variant="secondary" size="sm">
+              <span className="inline-flex items-center gap-1.5">
+                <CartridgeIcon /> Creator Studio
+              </span>
+            </V2ActionLink>
+          </div>
         </div>
         <Card className="v2-cloud-state">
           <Card.Content className="v2-cloud-state-body">
             <div className="v2-cloud-state-head">
-              <strong>Cloud saves</strong>
+              <strong className="inline-flex items-center gap-1.5">
+                <ShieldCheckIcon className="text-accent" /> Cloud saves
+              </strong>
               <Chip variant="secondary" color={cloudBackupsEnabled?'accent':'default'}>
                 {cloudBackupsEnabled?'Manual backups':'Not connected'}
               </Chip>
@@ -110,7 +154,7 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
             {cloudBackupsEnabled ? <>
               <p>Legacy backup tools cover the original autosave slot. Manage named saves and cloud sync inside the game player.</p>
               <small>10 MiB per account</small>
-            </> : <p>Local saves stay on this device and work offline.</p>}
+            </> : <p>Local saves stay on this device and work offline anytime.</p>}
           </Card.Content>
         </Card>
       </div>
@@ -124,19 +168,57 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
 
       <section aria-labelledby="shelf-heading" className="v2-shelf">
         <div className="v2-shelf-heading">
-          <h2 id="shelf-heading">Available cartridges <span>{games.length} games</span></h2>
+          <h2 id="shelf-heading" className="inline-flex items-center gap-2">
+            <GamepadIcon className="text-accent" />
+            Available cartridges <span>{filteredGames.length} {filteredGames.length===1?'game':'games'}</span>
+          </h2>
           <span>Click any cartridge to insert &amp; play</span>
         </div>
+
+        {games.length>0&&(
+          <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter cartridges by genre">
+              {genres.map(genre=>(
+                <Button
+                  key={genre}
+                  size="sm"
+                  variant={selectedGenre===genre?'primary':'secondary'}
+                  onPress={()=>setSelectedGenre(genre)}
+                >
+                  {genre}
+                </Button>
+              ))}
+            </div>
+            <div className="w-full sm:w-64">
+              <TextField aria-label="Search cartridges">
+                <Input
+                  value={searchQuery}
+                  onChange={e=>setSearchQuery(e.target.value)}
+                  placeholder="Search cartridges…"
+                />
+              </TextField>
+            </div>
+          </div>
+        )}
+
         {catalogState&&<div className="v2-library-state-row" role="status">
           {catalogState.startsWith('Loading')&&<Spinner size="sm"/>}
           <span>{catalogState}</span>
         </div>}
         {!catalogState&&games.length===0&&<p className="v2-library-muted">No public games are available yet.</p>}
-        <div className="v2-cart-grid">{games.map((game,index)=>{
+        {!catalogState&&games.length>0&&filteredGames.length===0&&(
+          <div className="rounded-[var(--radius)] border border-border bg-[var(--surface-secondary)] p-6 text-center flex flex-col items-center gap-2">
+            <p className="text-sm text-muted">No cartridges match your current filter.</p>
+            <Button size="sm" variant="secondary" onPress={()=>{setSelectedGenre('All');setSearchQuery('');}}>
+              Clear filters
+            </Button>
+          </div>
+        )}
+        <div className="v2-cart-grid">{filteredGames.map((game,index)=>{
           const record=history[game.gameId];const active=record&&record.launches>0;
           return <article key={game.gameId} className="v2-library-game">
             <Link className="v2-cartridge-link" href={(game.playable?'/play/':'/games/')+game.gameId} aria-label={(game.playable?'Insert ':'View ')+game.title+' cartridge'}>
-              <V2CartridgeArt id={game.gameId} title={game.title} emblem={'◆'} index={index}/>
+              <V2CartridgeArt id={game.gameId} title={game.title} emblem={makeCartridgeEmblem(game.title)} index={index}/>
             </Link>
             <div className="v2-library-card-details">
               <div className="v2-library-title">
@@ -151,7 +233,9 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
               </div>
               <div className="v2-library-actions">
                 {game.playable?<>
-                  <V2ActionLink className="v2-library-play" variant="primary" size="sm" href={'/play/'+game.gameId}>Insert &amp; play <span aria-hidden="true">↗</span></V2ActionLink>
+                  <V2ActionLink className="v2-library-play" variant="primary" size="sm" href={'/play/'+game.gameId}>
+                    <span className="inline-flex items-center gap-1.5"><PlayIcon /> Insert &amp; play</span>
+                  </V2ActionLink>
                   <OfflineInstallControl gameId={game.gameId} onChanged={()=>void refreshOffline()}/>
                 </>:<V2ActionLink variant="secondary" size="sm" href={'/games/'+game.gameId}>Game details</V2ActionLink>}
                 <Button size="sm" variant="secondary" onPress={()=>void addGame(game.gameId)}>Add to My Library</Button>
