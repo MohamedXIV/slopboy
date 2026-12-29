@@ -309,24 +309,26 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
           </h2>
           <span>Vetted KAPLAY cartridges powered by the Hybrid Sound Bank</span>
         </div>
-        <div className="v2-cart-grid">{KAPLAY_SHOWCASE_GAMES.map((game,index)=>(
-          <article key={game.id} className="v2-library-game">
-            <Link className="v2-cartridge-link" href={`/labs/kaplay-host?cartridge=${game.id}`} aria-label={`Play ${game.title} in KAPLAY Lab`}>
-              <V2CartridgeArt id={game.gameId} title={game.title} emblem={makeCartridgeEmblem(game.title)} index={index + 4}/>
-            </Link>
-            <div className="v2-library-card-details">
-              <div className="v2-library-title">
-                <h3>{game.title}</h3>
-                <Chip variant="secondary" color="accent">Experimental · {game.genre}</Chip>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{KAPLAY_SHOWCASE_GAMES.map((game,index)=>(
+          <Card key={game.id} className="overflow-hidden">
+            <Card.Content className="flex flex-col sm:flex-row gap-4 p-4">
+              <Link className="shrink-0" href={`/labs/kaplay-host?cartridge=${game.id}`} aria-label={`Play ${game.title} in KAPLAY Lab`}>
+                <V2CartridgeArt id={game.gameId} title={game.title} emblem={makeCartridgeEmblem(game.title)} index={index + 4}/>
+              </Link>
+              <div className="v2-library-card-details flex-1">
+                <div className="v2-library-title">
+                  <h3>{game.title}</h3>
+                  <Chip variant="secondary" color="accent">Experimental · {game.genre}</Chip>
+                </div>
+                <p>{game.description}</p>
+                <div className="v2-library-actions mt-3">
+                  <V2ActionLink className="v2-library-play" variant="primary" size="sm" href={`/labs/kaplay-host?cartridge=${game.id}`}>
+                    <span className="inline-flex items-center gap-1.5"><PlayIcon /> Play in KAPLAY Lab</span>
+                  </V2ActionLink>
+                </div>
               </div>
-              <p>{game.description}</p>
-              <div className="v2-library-actions">
-                <V2ActionLink className="v2-library-play" variant="primary" size="sm" href={`/labs/kaplay-host?cartridge=${game.id}`}>
-                  <span className="inline-flex items-center gap-1.5"><PlayIcon /> Play in KAPLAY Lab</span>
-                </V2ActionLink>
-              </div>
-            </div>
-          </article>
+            </Card.Content>
+          </Card>
         ))}</div>
       </section>
 
