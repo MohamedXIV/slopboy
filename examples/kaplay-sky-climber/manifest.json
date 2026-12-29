@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "gameId": "c7f3a9d1-8e25-4b6c-8a41-5e9d2c70b603",
+  "revisionId": "f2b6d8e4-1c93-4a75-b619-3a8f4e21c704",
+  "title": "Sky Climber",
+  "deviceProfile": "slopboy-1000",
+  "engine": {
+    "id": "kaplay",
+    "version": "3001.0.19",
+    "adapterProtocol": 1
+  },
+  "entrypoint": "src/game.ts",
+  "assets": [],
+  "controls": ["UP", "DOWN", "LEFT", "RIGHT", "A", "B", "START", "SELECT"]
+}

@@ -95,6 +95,8 @@ Promise.all([
   buildKaplaySpike(),
   buildVettedKaplayExample("examples/kaplay-gem-miner", "apps/web/public/v2/kaplay-gem-miner.html", "Gem Miner"),
   buildVettedKaplayExample("examples/kaplay-star-hopper", "apps/web/public/v2/kaplay-star-hopper.html", "Star Hopper"),
+  buildVettedKaplayExample("examples/kaplay-crypt-blade", "apps/web/public/v2/kaplay-crypt-blade.html", "Crypt Blade"),
+  buildVettedKaplayExample("examples/kaplay-sky-climber", "apps/web/public/v2/kaplay-sky-climber.html", "Sky Climber"),
   buildKaplayRuntimeShell(),
 ])
   .then(([meta]) => console.log("KAPLAY pinned sandboxes", meta))
