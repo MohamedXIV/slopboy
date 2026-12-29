@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "gameId": "d5e2a4b8-9c13-4f76-a208-7b3e6d91c405",
+  "revisionId": "a8c1f6e2-4d95-4b30-9e74-6c2a8f15d906",
+  "title": "Neon Drift",
+  "deviceProfile": "slopboy-wide",
+  "engine": {
+    "id": "kaplay",
+    "version": "3001.0.19",
+    "adapterProtocol": 1
+  },
+  "entrypoint": "src/game.ts",
+  "assets": [],
+  "controls": ["UP", "DOWN", "LEFT", "RIGHT", "A", "B", "START", "SELECT"]
+}
