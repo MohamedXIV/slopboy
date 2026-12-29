@@ -1,7 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { V2_DEVICE_1000, V2_LCD_PALETTES, type V2PaletteId } from '@slopboy/hardware/v2';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  V2_DEVICE_1000,
+  getV2DefaultPalette,
+  getV2DeviceShowcase,
+  getV2HardwareProfile,
+} from '@slopboy/hardware/v2';
 import { rasterizeFrame } from '@slopboy/runtime/protocol';
 import { HostSession, type HostAudioTone, type InputName } from '@slopboy/runtime/host-api';
 import { createSlopboySoundEngine, type HostSfxRequest, type SlopboySoundEngine } from '@slopboy/runtime/sound-bank';
@@ -13,22 +18,25 @@ import './kaplay-host.css';
 // These are not public catalog entries and no untrusted source is accepted.
 const VETTED_CARTRIDGES = [
   {
-    id: 'gem-miner',
-    title: 'Gem Miner',
-    gameId: '39b1f7c2-9a4d-45e8-b8c1-6204d9c3a810',
-    revisionId: 'c8d9e0f1-2345-4678-9012-345678abcdef',
-    sandboxUrl: '/v2/kaplay-gem-miner.html',
+    id: 'neon-drift',
+    title: 'Neon Drift',
+    deviceProfile: 'slopboy-wide',
+    gameId: 'd5e2a4b8-9c13-4f76-a208-7b3e6d91c405',
+    revisionId: 'a8c1f6e2-4d95-4b30-9e74-6c2a8f15d906',
+    sandboxUrl: '/v2/kaplay-neon-drift.html',
   },
   {
-    id: 'star-hopper',
-    title: 'Star Hopper',
-    gameId: '7a4e2c18-5f3b-4d90-a612-8b3d1e4f9c20',
-    revisionId: 'd1e2f3a4-5678-49ab-8cde-0123456789ab',
-    sandboxUrl: '/v2/kaplay-star-hopper.html',
+    id: 'prism-realm',
+    title: 'Prism Realm',
+    deviceProfile: 'slopboy-fold',
+    gameId: 'e6f9b3c4-7a28-4d51-b936-8d4c2a70e507',
+    revisionId: 'b9d4e7a1-5f82-4c63-8a19-7e3b9c24f808',
+    sandboxUrl: '/v2/kaplay-prism-realm.html',
   },
   {
     id: 'crypt-blade',
     title: 'Crypt Blade',
+    deviceProfile: 'slopboy-1000',
     gameId: 'b4c8e1f2-3a7d-4e91-9b52-8f60a1c3d401',
     revisionId: 'e9a2d5c8-6b14-4f3a-a87c-2d4e9b10f502',
     sandboxUrl: '/v2/kaplay-crypt-blade.html',
@@ -36,9 +44,26 @@ const VETTED_CARTRIDGES = [
   {
     id: 'sky-climber',
     title: 'Sky Climber',
+    deviceProfile: 'slopboy-1000',
     gameId: 'c7f3a9d1-8e25-4b6c-8a41-5e9d2c70b603',
     revisionId: 'f2b6d8e4-1c93-4a75-b619-3a8f4e21c704',
     sandboxUrl: '/v2/kaplay-sky-climber.html',
+  },
+  {
+    id: 'gem-miner',
+    title: 'Gem Miner',
+    deviceProfile: 'slopboy-1000',
+    gameId: '39b1f7c2-9a4d-45e8-b8c1-6204d9c3a810',
+    revisionId: 'c8d9e0f1-2345-4678-9012-345678abcdef',
+    sandboxUrl: '/v2/kaplay-gem-miner.html',
+  },
+  {
+    id: 'star-hopper',
+    title: 'Star Hopper',
+    deviceProfile: 'slopboy-1000',
+    gameId: '7a4e2c18-5f3b-4d90-a612-8b3d1e4f9c20',
+    revisionId: 'd1e2f3a4-5678-49ab-8cde-0123456789ab',
+    sandboxUrl: '/v2/kaplay-star-hopper.html',
   },
 ] as const;
 
@@ -60,9 +85,29 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
   const soundEngine = useRef<SlopboySoundEngine | null>(null);
   const held = useRef(new Set<InputName>());
   const lastFrame = useRef<Uint8Array | null>(null);
-  const paletteRef = useRef<V2PaletteId>('moss');
+
   const [cartridgeId, setCartridgeId] = useState<CartridgeKey>(defaultCartridge);
-  const [palette, setPalette] = useState<V2PaletteId>('moss');
+  const activeCartridge = VETTED_CARTRIDGES.find(c => c.id === cartridgeId) ?? VETTED_CARTRIDGES[0];
+
+  const hardware = useMemo(
+    () => getV2HardwareProfile(activeCartridge.deviceProfile) ?? V2_DEVICE_1000,
+    [activeCartridge.deviceProfile],
+  );
+  const showcase = useMemo(() => getV2DeviceShowcase(hardware.id), [hardware.id]);
+  const devicePalettes = showcase?.palettes ?? [];
+  const defaultPaletteId = showcase?.defaultPaletteId ?? devicePalettes[0]?.id ?? 'moss';
+
+  const [paletteId, setPaletteId] = useState<string>(defaultPaletteId);
+  const activePalette = useMemo(
+    () => devicePalettes.find(p => p.id === paletteId) ?? devicePalettes[0],
+    [devicePalettes, paletteId],
+  );
+  const activePaletteColorsRef = useRef<readonly string[]>(
+    activePalette?.colors ?? getV2DefaultPalette(hardware.id),
+  );
+  const hardwareRef = useRef(hardware);
+  hardwareRef.current = hardware;
+
   const [muted, setMuted] = useState(false);
   const [state, setState] = useState('booting');
   const [error, setError] = useState('');
@@ -71,7 +116,9 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
   const fpsWindow = useRef({ time: 0, frames: 0 });
   const [diagnostics, setDiagnostics] = useState<KaplayDiagnostics | null>(null);
 
-  const activeCartridge = VETTED_CARTRIDGES.find(c => c.id === cartridgeId) ?? VETTED_CARTRIDGES[0];
+  useEffect(() => {
+    setPaletteId(defaultPaletteId);
+  }, [defaultPaletteId]);
 
   const getSoundEngine = useCallback(() => {
     if (!soundEngine.current) {
@@ -91,15 +138,17 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
   const paint = useCallback((pixels: Uint8Array) => {
     const ctx = canvas.current?.getContext('2d', { alpha: false });
     if (!ctx) return;
+    const { width, height } = hardwareRef.current.display;
+    const colors = activePaletteColorsRef.current;
+    if (pixels.byteLength !== width * height) return;
     ctx.imageSmoothingEnabled = false;
-    ctx.putImageData(rasterizeFrame(pixels, V2_DEVICE_1000.display.width,
-      V2_DEVICE_1000.display.height, V2_LCD_PALETTES[paletteRef.current].colors), 0, 0);
+    ctx.putImageData(rasterizeFrame(pixels, width, height, colors), 0, 0);
   }, []);
 
   useEffect(() => {
-    paletteRef.current = palette;
+    activePaletteColorsRef.current = activePalette?.colors ?? getV2DefaultPalette(hardware.id);
     if (lastFrame.current) paint(lastFrame.current);
-  }, [palette, paint]);
+  }, [activePalette, hardware.id, paint]);
 
   useEffect(() => {
     session.current?.setMuted(muted);
@@ -109,10 +158,13 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
     const target = sandbox.current;
     if (!target) return;
     let live = true;
+    lastFrame.current = null;
     fpsWindow.current = { time: 0, frames: 0 };
+    const capturePalette = getV2DefaultPalette(hardware.id);
     const adapter = new KaplayEngineAdapter({
       container: target,
       sandboxUrl: activeCartridge.sandboxUrl,
+      palette: capturePalette,
       onDiagnostics: metric => {
         if (!live) return;
         if (metric.framesDelivered % 5 === 0) {
@@ -131,7 +183,7 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
     const host = new HostSession({
       gameId: activeCartridge.gameId,
       revisionId: activeCartridge.revisionId,
-      hardware: V2_DEVICE_1000,
+      hardware,
       adapter,
       saveDriver: browserSaveDriver,
       muted,
@@ -160,7 +212,7 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
       session.current = null;
       void host.dispose();
     };
-  }, [activeCartridge, paint, playHostTone, playHostSfx]);
+  }, [activeCartridge, hardware, paint, playHostTone, playHostSfx]);
 
   const syncButtons = useCallback(() => session.current?.setButtons([...held.current]), []);
   const press = useCallback((key: InputName) => {
@@ -224,24 +276,49 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
     setCartridgeId(nextId);
   };
 
+  const deviceLabel = showcase?.name ?? 'Slopboy 1000';
+  const displayMaxWidth = hardware.display.width >= 240 ? 480 : 320;
+
   return <main className="kaplay-host-lab">
     <header className="kaplay-host-header">
-      <span className="kaplay-host-eyebrow">SLOPBOY ENGINE LAB · KAPLAY 3001.0.19</span>
+      <span className="kaplay-host-eyebrow">
+        SLOPBOY ENGINE LAB · KAPLAY 3001.0.19 · {deviceLabel.toUpperCase()}
+      </span>
       <h1>{activeCartridge.title}</h1>
-      <p>HostSession + isolated KAPLAY renderer. This is a vetted local cartridge test, not public game publishing.</p>
+      <p>HostSession + isolated KAPLAY renderer running on {deviceLabel} ({hardware.display.width} × {hardware.display.height}, {hardware.display.indexedColors} indexed colors).</p>
     </header>
 
     <section className="kaplay-host-screens" aria-label="Presentation and renderer comparison">
-      <div className="kaplay-host-stage">
-        <span className="kaplay-host-screen-label">DEVICE DISPLAY <small>160 × 144 · 4 indexed shades</small></span>
-        <div className="kaplay-host-display">
-          <canvas ref={canvas} width={160} height={144} role="img" aria-label={`${activeCartridge.title} indexed-color display`} />
+      <div className="kaplay-host-stage" style={{ flexBasis: `${displayMaxWidth}px` }}>
+        <span className="kaplay-host-screen-label">
+          {deviceLabel.toUpperCase()} DISPLAY{' '}
+          <small>{hardware.display.width} × {hardware.display.height} · {hardware.display.indexedColors} indexed colors</small>
+        </span>
+        <div
+          className="kaplay-host-display"
+          style={{
+            maxWidth: `${displayMaxWidth}px`,
+            aspectRatio: `${hardware.display.width} / ${hardware.display.height}`,
+          }}
+        >
+          <canvas
+            ref={canvas}
+            width={hardware.display.width}
+            height={hardware.display.height}
+            role="img"
+            aria-label={`${activeCartridge.title} indexed-color display`}
+          />
         </div>
         <p className="kaplay-host-help">This is the only player-facing image. Pixel-perfect output without a ghost overlay.</p>
       </div>
-      <aside className="kaplay-host-raw">
+      <aside className="kaplay-host-raw" style={{ flexBasis: `${hardware.display.width + 20}px` }}>
         <span className="kaplay-host-screen-label">RAW WEBGL <small>Live diagnostic · separate viewport</small></span>
-        <div ref={sandbox} className="kaplay-host-sandbox" aria-label="Live raw engine renderer, diagnostic only" />
+        <div
+          ref={sandbox}
+          className="kaplay-host-sandbox"
+          style={{ width: `${hardware.display.width}px`, height: `${hardware.display.height}px` }}
+          aria-label="Live raw engine renderer, diagnostic only"
+        />
         <p className="kaplay-host-help">The source stays visibly composited to avoid Chromium throttling. It never overlays the LCD.</p>
       </aside>
     </section>
@@ -257,7 +334,11 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
       <div className="kaplay-host-toolbar">
         <label className="kaplay-host-palette">Cartridge
           <select value={cartridgeId} onChange={e => switchCartridge(e.target.value as CartridgeKey)}>
-            {VETTED_CARTRIDGES.map(cart => <option key={cart.id} value={cart.id}>{cart.title}</option>)}
+            {VETTED_CARTRIDGES.map(cart => {
+              const p = getV2HardwareProfile(cart.deviceProfile);
+              const badge = p ? ` (${p.display.indexedColors}C · ${p.display.width}×${p.display.height})` : '';
+              return <option key={cart.id} value={cart.id}>{cart.title}{badge}</option>;
+            })}
           </select>
         </label>
         <button type="button" onClick={togglePause} className="kaplay-host-action">Pause / Resume</button>
@@ -265,9 +346,11 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
         <button type="button" onClick={() => setMuted(prev => !prev)} className="kaplay-host-action">
           {muted ? 'Unmute audio' : 'Mute audio'}
         </button>
-        <label className="kaplay-host-palette">LCD palette
-          <select value={palette} onChange={e => setPalette(e.target.value as V2PaletteId)}>
-            {Object.entries(V2_LCD_PALETTES).map(([key, value]) => <option key={key} value={key}>{value.name}</option>)}
+        <label className="kaplay-host-palette">Palette
+          <select value={activePalette?.id ?? paletteId} onChange={e => setPaletteId(e.target.value)}>
+            {devicePalettes.map(pal => (
+              <option key={pal.id} value={pal.id}>{pal.name}</option>
+            ))}
           </select>
         </label>
       </div>
@@ -276,12 +359,13 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
     <section className="kaplay-host-panel" aria-label="Runtime metrics">
       <h2>Runtime diagnostics</h2>
       <dl className="kaplay-host-metrics">
+        <div><dt>Device</dt><dd>{deviceLabel}</dd></div>
         <div><dt>Host</dt><dd data-testid="kaplay-host-state">{state}</dd></div>
         <div><dt>Frames received</dt><dd data-testid="kaplay-host-frames">{frames}</dd></div>
         <div><dt>Presentation FPS</dt><dd data-testid="kaplay-host-fps">{presentFps || '—'}</dd></div>
         <div><dt>Opaque origin</dt><dd>{String(diagnostics?.opaque ?? false)}</dd></div>
         <div><dt>WebGL</dt><dd>{String(diagnostics?.webgl ?? false)}</dd></div>
-        <div><dt>Audio tones</dt><dd>{diagnostics?.audioTones ?? 0}</dd></div>
+        <div><dt>Audio SFX</dt><dd>{diagnostics?.audioSfx ?? 0}</dd></div>
         <div><dt>Average capture</dt><dd>{diagnostics?.averageCaptureMs.toFixed(2) ?? '—'} ms</dd></div>
       </dl>
       {error && <p role="alert" className="kaplay-host-error">{error}</p>}

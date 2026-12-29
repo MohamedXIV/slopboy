@@ -145,6 +145,59 @@ test('Crypt Blade and Sky Climber showcase KAPLAY cartridges validate, use Sound
   }
 });
 
+test('Neon Drift (Wide 16-color) and Prism Realm (Fold SP 32-color) validate against next-gen hardware profiles', async () => {
+  const nextGenShowcases = [
+    {
+      dir: 'examples/kaplay-neon-drift',
+      title: 'Neon Drift',
+      deviceId: 'slopboy-wide',
+      width: 240,
+      height: 160,
+      colors: 16,
+      expectedSfx: ['laser', 'dash', 'explosion', 'boss_warn'],
+    },
+    {
+      dir: 'examples/kaplay-prism-realm',
+      title: 'Prism Realm',
+      deviceId: 'slopboy-fold',
+      width: 256,
+      height: 192,
+      colors: 32,
+      expectedSfx: ['sword', 'dash', 'gem', 'win'],
+    },
+  ] as const;
+
+  for (const showcase of nextGenShowcases) {
+    const manifestRaw = await readFile(resolve(root, showcase.dir, 'manifest.json'), 'utf8');
+    const gameSource = await readFile(resolve(root, showcase.dir, 'src/game.ts'), 'utf8');
+    const { manifest: validatedManifest, engine, hardware } = validateManifestV2(JSON.parse(manifestRaw));
+
+    assert.equal(validatedManifest.title, showcase.title);
+    assert.equal(engine.id, 'kaplay');
+    assert.equal(engine.version, '3001.0.19');
+    assert.equal(hardware.id, showcase.deviceId);
+    assert.equal(hardware.display.width, showcase.width);
+    assert.equal(hardware.display.height, showcase.height);
+    assert.equal(hardware.display.indexedColors, showcase.colors);
+    assert.doesNotThrow(() => validateCartridgeSource(gameSource, engine));
+
+    assert.ok(gameSource.includes('playSfx'));
+    for (const sfxId of showcase.expectedSfx) {
+      assert.ok(gameSource.includes(`'${sfxId}'`), `${showcase.title} should trigger ${sfxId} SFX`);
+    }
+
+    const pkg = packCartridgeV2({
+      manifest: validatedManifest,
+      entrypointSource: gameSource,
+      assets: [],
+    });
+
+    assert.equal(pkg.format, 'slopboy-cartridge-v2');
+    assert.ok(/^[0-9a-f]{64}$/.test(pkg.digest));
+    assert.ok(verifyCartridgeDigest(pkg));
+  }
+});
+
 test('KaplayEngineAdapter handles lifecycle, input, frame delivery, audio bridge and save persistence', async () => {
   let submittedFrame: Uint8Array | null = null;
   let savedValue: string | null = null;
@@ -404,8 +457,8 @@ test('Multiple concurrent KAPLAY HostSessions remain isolated and respect mute/d
 
 test('KAPLAY compositor remains fully visible but does not overlay the presentation', async () => {
   const source = await readFile(resolve(root, 'packages/runtime/src/kaplay-adapter.ts'), 'utf8');
-  assert.ok(source.includes("iframe.style.width = '160px'"));
-  assert.ok(source.includes("iframe.style.height = '144px'"));
+  assert.ok(source.includes('iframe.style.width = `${displayWidth}px`'));
+  assert.ok(source.includes('iframe.style.height = `${displayHeight}px`'));
   assert.ok(source.includes("iframe.style.opacity = '1'"));
   assert.ok(!source.includes("iframe.style.opacity = '0.05'"));
 });

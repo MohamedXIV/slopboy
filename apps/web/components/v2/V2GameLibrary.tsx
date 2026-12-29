@@ -30,6 +30,20 @@ type CatalogRow={id:string;title:string;genre:string;description:string|null};
 
 const KAPLAY_SHOWCASE_GAMES = [
   {
+    id: 'neon-drift',
+    gameId: 'd5e2a4b8-9c13-4f76-a208-7b3e6d91c405',
+    title: 'Neon Drift',
+    genre: 'Wide · 16 Colors',
+    description: 'High-speed 240×160 widescreen starfighter shooter on Slopboy 2000 Wide with spread plasma, phase dash, boss dreadnoughts, and live 16-color palettes.',
+  },
+  {
+    id: 'prism-realm',
+    gameId: 'e6f9b3c4-7a28-4d51-b936-8d4c2a70e507',
+    title: 'Prism Realm',
+    genre: 'Fold SP · 32 Colors',
+    description: 'Lush 256×192 32-color crystal-kingdom action-adventure on Slopboy Fold SP spanning 3 vibrant zones, directional crystal slashes, and the Sanctum Guardian.',
+  },
+  {
     id: 'crypt-blade',
     gameId: 'b4c8e1f2-3a7d-4e91-9b52-8f60a1c3d401',
     title: 'Crypt Blade',
@@ -305,13 +319,13 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
         <div className="v2-shelf-heading">
           <h2 id="kaplay-lab-heading" className="inline-flex items-center gap-2">
             <SparklesIcon className="text-accent" />
-            KAPLAY Engine Lab <span>{KAPLAY_SHOWCASE_GAMES.length} experimental games</span>
+            KAPLAY Engine Lab <span>{KAPLAY_SHOWCASE_GAMES.length} experimental showcases</span>
           </h2>
-          <span>Vetted KAPLAY cartridges powered by the Hybrid Sound Bank</span>
+          <span>Powered by KAPLAY + Hybrid Sound Bank</span>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{KAPLAY_SHOWCASE_GAMES.map((game,index)=>(
-          <Card key={game.id} className="overflow-hidden">
-            <Card.Content className="flex flex-col sm:flex-row gap-4 p-4">
+          <Card key={game.id} className="v2-kaplay-showcase-card">
+            <Card.Content className="flex flex-row items-start gap-4 p-4">
               <Link className="shrink-0" href={`/labs/kaplay-host?cartridge=${game.id}`} aria-label={`Play ${game.title} in KAPLAY Lab`}>
                 <V2CartridgeArt id={game.gameId} title={game.title} emblem={makeCartridgeEmblem(game.title)} index={index + 4}/>
               </Link>
