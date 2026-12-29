@@ -5,6 +5,16 @@ import {currentSubject} from '../../../../lib/auth/server';
 import {readPlayableGame} from '../../../../server/playable-catalog';
 import {readVisibleCatalogGame, catalogDatabaseConfigured} from '../../../../server/catalog-data';
 import {V2ActionLink} from '../../../../components/v2/V2RouteControls';
+import V2CartridgeArt from '../../../../components/v2/V2CartridgeArt';
+import {
+  CartridgeIcon,
+  GamepadIcon,
+  makeCartridgeEmblem,
+  PlayIcon,
+  ShieldCheckIcon,
+  SlidersIcon,
+} from '../../../../components/auth/DashboardIcons';
+import '../../../../components/auth/dashboard-studio.css';
 import GameCommunityPanel from '../../../../components/games/GameCommunityPanel';
 
 export const dynamic = 'force-dynamic';
@@ -59,20 +69,25 @@ export default async function GameDetails({params}: {params: Promise<{gameId: st
 
   const playable = await readPlayableGame(gameId).catch(() => null);
   const encodedId = encodeURIComponent(game.id);
+  const emblem = makeCartridgeEmblem(game.title);
 
   return (
-    <main className="mx-auto w-full max-w-4xl px-4 py-10 sm:py-12 flex flex-col gap-6">
+    <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:py-10 flex flex-col gap-7">
       <nav
-        className="flex flex-wrap items-center justify-between gap-3 border-b border-separator pb-4"
+        className="flex flex-wrap items-center justify-between gap-3"
         aria-label="Game page navigation"
       >
         <div className="flex flex-wrap items-center gap-2">
           <V2ActionLink href="/library" variant="secondary" size="sm">
-            ← Library
+            <span className="inline-flex items-center gap-1.5">
+              <GamepadIcon /> ← Library
+            </span>
           </V2ActionLink>
           {session?.emailVerified && (
             <V2ActionLink href="/dashboard" variant="ghost" size="sm">
-              My Games
+              <span className="inline-flex items-center gap-1.5">
+                <CartridgeIcon /> My Studio
+              </span>
             </V2ActionLink>
           )}
         </div>
@@ -80,95 +95,126 @@ export default async function GameDetails({params}: {params: Promise<{gameId: st
         {game.isOwner && (
           <div className="flex flex-wrap items-center gap-2">
             <V2ActionLink href={`/manage/${encodedId}`} variant="secondary" size="sm">
-              Manage game
+              <span className="inline-flex items-center gap-1.5">
+                <SlidersIcon /> Manage game
+              </span>
             </V2ActionLink>
             <V2ActionLink href={`/manage/${encodedId}/preview`} variant="outline" size="sm">
-              Creator preview
+              <span className="inline-flex items-center gap-1.5">
+                <PlayIcon /> Creator preview
+              </span>
             </V2ActionLink>
           </div>
         )}
       </nav>
 
-      <Card>
-        <Card.Header className="p-6 pb-5 border-b border-separator flex flex-col gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Chip variant="secondary">{game.genre}</Chip>
-            <Chip variant="secondary">{game.status.replace('_', ' ')}</Chip>
-            <Chip variant="soft" color={game.visibility === 'public' ? 'success' : 'accent'}>
-              {game.visibility}
-            </Chip>
-            {game.ownerKind === 'platform' && (
-              <Chip variant="soft" color="accent">
-                Slopboy-owned
-              </Chip>
-            )}
-            {game.isOwner && (
-              <Chip variant="soft" color="accent">
-                Your game
-              </Chip>
-            )}
-            {!game.isOwner && game.accessGrant && (
-              <Chip variant="soft" color="accent">
-                {`Shared · ${game.accessGrant}`}
-              </Chip>
-            )}
+      {/* Tactile Cartridge Showcase Hero */}
+      <section className="sb-studio-hero overflow-hidden">
+        <div className="grid grid-cols-1 md:grid-cols-12">
+          <div className="md:col-span-5 sb-cartridge-stage sb-studio-dotgrid border-b md:border-b-0 md:border-r border-separator p-6 sm:p-8">
+            <V2CartridgeArt id={game.id} title={game.title} emblem={emblem} index={0} />
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div className="space-y-1.5">
-              <Card.Title className="text-3xl sm:text-4xl font-normal tracking-tight">
-                {game.title}
-              </Card.Title>
-              <Card.Description className="text-base">
-                {game.tagline ?? 'Slopboy handheld cartridge'}
-              </Card.Description>
+          <div className="md:col-span-7 p-6 sm:p-8 flex flex-col justify-between gap-5">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Chip variant="secondary" size="sm">
+                  {game.genre}
+                </Chip>
+                <Chip variant="soft" size="sm" color={game.visibility === 'public' ? 'success' : 'accent'}>
+                  {game.visibility}
+                </Chip>
+                <Chip variant="secondary" size="sm">
+                  {game.status.replace('_', ' ')}
+                </Chip>
+                {game.ownerKind === 'platform' && (
+                  <Chip variant="soft" size="sm" color="accent">
+                    Slopboy-owned
+                  </Chip>
+                )}
+                {game.isOwner && (
+                  <Chip variant="soft" size="sm" color="accent">
+                    Your cartridge
+                  </Chip>
+                )}
+                {!game.isOwner && game.accessGrant && (
+                  <Chip variant="soft" size="sm" color="accent">
+                    {`Shared · ${game.accessGrant}`}
+                  </Chip>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <h1 className="text-3xl sm:text-4xl font-medium tracking-tight">{game.title}</h1>
+                <p className="text-base text-muted">{game.tagline ?? 'Slopboy handheld cartridge'}</p>
+              </div>
+
+              <p className="text-sm sm:text-[15px] leading-relaxed whitespace-pre-line pt-1">
+                {game.description ?? 'No description provided yet.'}
+              </p>
             </div>
 
-            {playable && (
-              <V2ActionLink href={`/play/${playable.gameId}`} variant="primary" size="md">
-                Play now ↗
-              </V2ActionLink>
-            )}
+            <div className="flex flex-col gap-4 pt-4 border-t border-separator">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {playable ? (
+                  <V2ActionLink href={`/play/${playable.gameId}`} variant="primary" size="md">
+                    <span className="inline-flex items-center gap-2">
+                      <PlayIcon /> Play cartridge
+                    </span>
+                  </V2ActionLink>
+                ) : game.isOwner ? (
+                  <V2ActionLink href={`/manage/${encodedId}/preview`} variant="primary" size="md">
+                    <span className="inline-flex items-center gap-2">
+                      <PlayIcon /> Boot private preview
+                    </span>
+                  </V2ActionLink>
+                ) : null}
+
+                {game.isOwner && (
+                  <V2ActionLink href={`/manage/${encodedId}`} variant="secondary" size="md">
+                    <span className="inline-flex items-center gap-1.5">
+                      <SlidersIcon /> Edit &amp; share
+                    </span>
+                  </V2ActionLink>
+                )}
+              </div>
+
+              {!playable && (
+                <Alert status="default">
+                  <Alert.Indicator />
+                  <Alert.Content>
+                    <Alert.Description>
+                      This cartridge is not published to the public player yet.
+                      {game.isOwner ? ' Use Boot private preview to test your validated draft.' : ''}
+                    </Alert.Description>
+                  </Alert.Content>
+                </Alert>
+              )}
+
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-[var(--radius)] border border-border bg-[var(--surface-secondary)] p-3.5 text-xs">
+                <div>
+                  <dt className="font-mono uppercase tracking-[0.08em] text-muted">
+                    {game.isOwner ? 'Latest revision' : 'Published revision'}
+                  </dt>
+                  <dd className="mt-1 font-mono break-all">
+                    {game.revisionId
+                      ? `${game.revisionId.slice(0, 12)}…${game.revisionStatus ? ` · ${game.revisionStatus}` : ''}`
+                      : 'No built revision yet'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-mono uppercase tracking-[0.08em] text-muted flex items-center gap-1">
+                    <ShieldCheckIcon className="text-[var(--success)]" /> Isolation
+                  </dt>
+                  <dd className="mt-1 text-muted">
+                    Metadata-only view. No unreviewed code executes here.
+                  </dd>
+                </div>
+              </dl>
+            </div>
           </div>
-        </Card.Header>
-
-        <Card.Content className="p-6 flex flex-col gap-5">
-          <p className="text-[15px] leading-relaxed whitespace-pre-line">
-            {game.description ?? 'No description provided yet.'}
-          </p>
-
-          {!playable && (
-            <Alert status="default">
-              <Alert.Indicator />
-              <Alert.Content>
-                <Alert.Description>
-                  This cartridge is not published to the public player yet.
-                  {game.isOwner ? ' Open Creator preview from Manage to test your validated draft.' : ''}
-                </Alert.Description>
-              </Alert.Content>
-            </Alert>
-          )}
-
-          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-[var(--radius)] border border-border bg-[var(--surface-secondary)] p-4 text-xs">
-            <div>
-              <dt className="font-mono uppercase tracking-[0.08em] text-muted">
-                {game.isOwner ? 'Latest revision' : 'Published revision'}
-              </dt>
-              <dd className="mt-1 font-mono break-all">
-                {game.revisionId
-                  ? `${game.revisionId}${game.revisionStatus ? ` · ${game.revisionStatus}` : ''}`
-                  : 'No built revision yet'}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-mono uppercase tracking-[0.08em] text-muted">Isolation</dt>
-              <dd className="mt-1 text-muted">
-                Metadata-only view. No unreviewed cartridge code runs on this page.
-              </dd>
-            </div>
-          </dl>
-        </Card.Content>
-      </Card>
+        </div>
+      </section>
 
       <GameCommunityPanel
         gameId={game.id}

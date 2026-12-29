@@ -15,6 +15,9 @@ import {
   TextArea,
   TextField,
 } from '@heroui/react';
+import V2CartridgeArt from '../v2/V2CartridgeArt';
+import {CartridgeIcon, makeCartridgeEmblem} from './DashboardIcons';
+import './dashboard-studio.css';
 import PrivateSourceForm from './PrivateSourceForm';
 import GameSharingAndStatsPanel from './GameSharingAndStatsPanel';
 
@@ -103,7 +106,7 @@ export default function GameManagementForm({
       <Card>
         <Card.Content className="p-6 flex flex-row items-center gap-3">
           <Spinner size="sm" />
-          <p className="text-sm text-muted">Loading game metadata…</p>
+          <p className="text-sm text-muted">Loading cartridge workbench…</p>
         </Card.Content>
       </Card>
     );
@@ -122,16 +125,19 @@ export default function GameManagementForm({
     );
   }
 
+  const previewTitle = fields.title.trim() || 'Untitled Cartridge';
+  const previewId = gameId ?? 'new-draft-preview';
+
   return (
     <div className="flex flex-col gap-6">
       <Card>
         <Card.Header className="p-6 pb-4 border-b border-separator flex flex-row flex-wrap items-start justify-between gap-2">
           <div>
-            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-accent">
-              Metadata &amp; Revisions
+            <p className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-accent">
+              <CartridgeIcon /> Cartridge Label &amp; Revisions
             </p>
-            <Card.Title className="mt-1 text-xl font-normal">
-              {gameId ? 'Game details' : 'Create private game'}
+            <Card.Title className="mt-1 text-xl font-medium">
+              {gameId ? 'Game details & live cartridge preview' : 'Create private game'}
             </Card.Title>
             <Card.Description>
               Private drafts stay hidden from public discovery; validated drafts can be tested in isolated preview or shared with invited friends.
@@ -141,82 +147,105 @@ export default function GameManagementForm({
         </Card.Header>
 
         <Card.Content className="p-6 flex flex-col gap-6">
-          <form onSubmit={submit} className="flex flex-col gap-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="sm:col-span-2">
-                <TextField isRequired>
-                  <Label>Title ({fields.title.length}/80)</Label>
-                  <Input
-                    value={fields.title}
-                    maxLength={80}
-                    placeholder="e.g. Star Hopper"
-                    onChange={(e) => setFields({...fields, title: e.target.value})}
-                  />
-                </TextField>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Live Procedural Cartridge Preview */}
+            <aside className="lg:col-span-4 rounded-[var(--radius)] border border-border overflow-hidden">
+              <div className="sb-cartridge-stage sb-studio-dotgrid p-5">
+                <V2CartridgeArt
+                  id={previewId}
+                  title={previewTitle}
+                  emblem={makeCartridgeEmblem(previewTitle)}
+                  index={0}
+                />
+              </div>
+              <div className="p-3.5 bg-[var(--surface-secondary)] flex flex-col gap-1 text-center">
+                <span className="font-mono text-[11px] uppercase tracking-[0.1em] text-muted">
+                  Live Shell Preview · {fields.genre}
+                </span>
+                <p className="text-xs text-muted line-clamp-2">
+                  {fields.tagline.trim() || 'Add a short tagline to describe your cartridge.'}
+                </p>
+              </div>
+            </aside>
+
+            {/* Metadata Form */}
+            <form onSubmit={submit} className="lg:col-span-8 flex flex-col gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-2">
+                  <TextField isRequired>
+                    <Label>Title ({fields.title.length}/80)</Label>
+                    <Input
+                      value={fields.title}
+                      maxLength={80}
+                      placeholder="e.g. Star Hopper"
+                      onChange={(e) => setFields({...fields, title: e.target.value})}
+                    />
+                  </TextField>
+                </div>
+
+                <Select
+                  fullWidth
+                  value={fields.genre}
+                  onChange={(value) => {
+                    if (value) setFields({...fields, genre: String(value)});
+                  }}
+                >
+                  <Label>Genre</Label>
+                  <Select.Trigger>
+                    <Select.Value />
+                    <Select.Indicator />
+                  </Select.Trigger>
+                  <Select.Popover>
+                    <ListBox>
+                      {GENRES.map((genre) => (
+                        <ListBox.Item key={genre} id={genre} textValue={genre}>
+                          {genre}
+                        </ListBox.Item>
+                      ))}
+                    </ListBox>
+                  </Select.Popover>
+                </Select>
               </div>
 
-              <Select
-                fullWidth
-                value={fields.genre}
-                onChange={(value) => {
-                  if (value) setFields({...fields, genre: String(value)});
-                }}
-              >
-                <Label>Genre</Label>
-                <Select.Trigger>
-                  <Select.Value />
-                  <Select.Indicator />
-                </Select.Trigger>
-                <Select.Popover>
-                  <ListBox>
-                    {GENRES.map((genre) => (
-                      <ListBox.Item key={genre} id={genre} textValue={genre}>
-                        {genre}
-                      </ListBox.Item>
-                    ))}
-                  </ListBox>
-                </Select.Popover>
-              </Select>
-            </div>
+              <TextField>
+                <Label>Tagline ({fields.tagline.length}/160)</Label>
+                <Input
+                  value={fields.tagline}
+                  maxLength={160}
+                  placeholder="One-line hook shown in libraries and shared cards"
+                  onChange={(e) => setFields({...fields, tagline: e.target.value})}
+                />
+              </TextField>
 
-            <TextField>
-              <Label>Tagline ({fields.tagline.length}/160)</Label>
-              <Input
-                value={fields.tagline}
-                maxLength={160}
-                placeholder="One-line hook shown in libraries and shared cards"
-                onChange={(e) => setFields({...fields, tagline: e.target.value})}
-              />
-            </TextField>
+              <TextField>
+                <Label>Description ({fields.description.length}/2000)</Label>
+                <TextArea
+                  rows={3}
+                  value={fields.description}
+                  maxLength={2000}
+                  placeholder="Controls, premise, and what players should expect…"
+                  onChange={(e) => setFields({...fields, description: e.target.value})}
+                />
+              </TextField>
 
-            <TextField>
-              <Label>Description ({fields.description.length}/2000)</Label>
-              <TextArea
-                rows={3}
-                value={fields.description}
-                maxLength={2000}
-                placeholder="Controls, premise, and what players should expect…"
-                onChange={(e) => setFields({...fields, description: e.target.value})}
-              />
-            </TextField>
+              {error && (
+                <Alert status="danger">
+                  <Alert.Indicator />
+                  <Alert.Content>
+                    <Alert.Description>
+                      <span role="alert">{error}</span>
+                    </Alert.Description>
+                  </Alert.Content>
+                </Alert>
+              )}
 
-            {error && (
-              <Alert status="danger">
-                <Alert.Indicator />
-                <Alert.Content>
-                  <Alert.Description>
-                    <span role="alert">{error}</span>
-                  </Alert.Description>
-                </Alert.Content>
-              </Alert>
-            )}
-
-            <div className="flex items-center justify-end pt-1">
-              <Button type="submit" variant="primary" isPending={busy} isDisabled={busy}>
-                {gameId ? 'Save metadata' : 'Create game'}
-              </Button>
-            </div>
-          </form>
+              <div className="flex items-center justify-end pt-1">
+                <Button type="submit" variant="primary" isPending={busy} isDisabled={busy}>
+                  {gameId ? 'Save metadata' : 'Create game'}
+                </Button>
+              </div>
+            </form>
+          </div>
 
           {gameId && (
             <section className="border-t border-separator pt-5 flex flex-col gap-3">
