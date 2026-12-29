@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {V2_DEVICE_1000, listV2HardwareProfiles} from '../packages/hardware/src/v2.ts';
 import {ENGINE_REGISTRY} from '../packages/cartridge/src/engine-registry.ts';
 import {SAVE_MODES} from '../packages/runtime/src/save-capabilities.ts';
+import {SOUND_EFFECT_IDS} from '../packages/runtime/src/sound-bank.ts';
 import {getAgentCodingInstructions,getGameTemplate,getEngineCapabilities} from '../packages/cartridge/src/agent-templates.ts';
 import {
   buildFullPrompt, buildLaunchPrompt, buildProviderUrl,
@@ -23,6 +24,7 @@ test('an ordinary game idea is sufficient: Genre and difficulty stay optional', 
   assert.doesNotMatch(prompt, /Optional challenge preference:/);
   assert.ok(prompt.includes(GUIDE_URL));
   assert.ok(prompt.includes(new URL("/import", GUIDE_URL).href));
+  assert.match(prompt, /playSfx/);
   assert.match(prompt, /complete src\/game\.ts in a copyable code block/);
   assert.match(prompt, /Do not claim a link has auto-imported/);
   assert.throws(() => buildLaunchPrompt({idea:'  '}, GUIDE_URL), /describe your game idea/);
@@ -60,6 +62,10 @@ test('versioned Markdown and JSON mirror the canonical V2 device and engine regi
   assert.equal(contract.schemaVersion, 1);
   assert.equal(contract.genreRequired, false);
   assert.deepEqual(contract.mediaPolicy, {visuals:'procedural', audio:'procedural', assetUploads:false});
+  assert.equal(contract.soundBank.playSfx, true);
+  assert.equal(contract.soundBank.playTone, true);
+  assert.equal(contract.soundBank.count, SOUND_EFFECT_IDS.length);
+  assert.deepEqual(contract.soundBank.ids, [...SOUND_EFFECT_IDS]);
   assert.equal(contract.publishAutomatically, false);
   assert.equal(contract.delivery.importPath, '/import');
   assert.equal(contract.delivery.currentMethod, 'copy-source-manually');
@@ -85,6 +91,11 @@ test('versioned Markdown and JSON mirror the canonical V2 device and engine regi
   const markdown = await md.text();
   assert.match(markdown, /Genre is optional/);
   assert.match(markdown, /music and sound procedurally from code/);
+  assert.match(markdown, /playSfx/);
+  assert.match(markdown, /playTone/);
+  assert.match(markdown, /`jump`/);
+  assert.match(markdown, /`coin`/);
+  assert.match(markdown, /open creative playground/i);
   assert.match(markdown, /160 × 144/);
   assert.match(markdown, /`kaplay`.*experimental/);
   assert.match(markdown, /legacy Creator Kit v0\.1/i);

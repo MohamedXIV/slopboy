@@ -27,6 +27,7 @@ import {
   ManifestError,
 } from './manifest-v2.ts';
 import { V2_DEVICE_1000, getV2HardwareProfile, type V2HardwareProfile } from '../../hardware/src/v2.ts';
+import { describeSoundBankForGuide } from '../../runtime/src/sound-bank.ts';
 
 /** Device metadata shared by discovery and AI-facing instructions. */
 export function describeDeviceOutput(profile: V2HardwareProfile) {
@@ -173,7 +174,7 @@ const FORBIDDEN_IDENTIFIERS_INFO: Record<string, { code: string; desc: string; f
   SharedWorker: {
     code: 'WORKER_FORBIDDEN',
     desc: "Spawning 'SharedWorker' threads is forbidden inside cartridges.",
-    fix: 'Perform computations within the game update loop.',
+    fix: 'Perform computations synchronously within the game update loop.',
   },
   importScripts: {
     code: 'DYNAMIC_SCRIPT_FORBIDDEN',
@@ -244,8 +245,14 @@ export interface HostStorage {
   erase(): void;
 }
 
+export interface HostAudio {
+  playTone(tone: { freq: number; durationMs: number; wave?: 'square' | 'triangle' | 'sine' | 'sawtooth'; gain?: number }): void;
+  playSfx(id: string, options?: { gain?: number; pitch?: number }): void;
+}
+
 export interface GameHostContext {
   storage?: HostStorage;
+  audio?: HostAudio;
 }
 
 /**
@@ -253,8 +260,9 @@ export interface GameHostContext {
  *
  * Virtual Hardware Constraints:
  * - Logical Display: 160x144 pixels.
- * - Indexed Colors: 4 shades [Background: (220, 233, 177), Accent: (170, 194, 130), Dark: (100, 132, 104), Ink: (40, 72, 62)].
+ * - Indexed Colors: 4 shades [Shade 0 BG: (220, 233, 177), Shade 1 Light: (170, 194, 130), Shade 2 Dark: (100, 132, 104), Shade 3 Ink: (40, 72, 62)].
  * - Controls: UP, DOWN, LEFT, RIGHT, A (Jump/Action), B (Secondary), START, SELECT.
+ * - Audio: host?.audio?.playSfx('coin' | 'jump' | 'dash' | ...) and host?.audio?.playTone(...).
  * - No DOM access (window/document), no network (fetch/WebSocket).
  */
 export default function createGame(kInit: typeof kaplay, canvas: HTMLCanvasElement, host?: GameHostContext) {
@@ -273,22 +281,24 @@ export default function createGame(kInit: typeof kaplay, canvas: HTMLCanvasEleme
     loadingScreen: false,
   });
 
-  const ink = [40, 72, 62];
-  const dark = [100, 132, 104];
-  const light = [170, 194, 130];
+  const SHADE_LIGHT = [170, 194, 130] as const;
+  const SHADE_DARK = [100, 132, 104] as const;
+  const SHADE_INK = [40, 72, 62] as const;
 
   // Ground platform
-  k.add([k.rect(160, 12), k.pos(0, 132), k.color(dark[0], dark[1], dark[2])]);
+  k.add([k.rect(160, 12), k.pos(0, 132), k.color(SHADE_DARK[0], SHADE_DARK[1], SHADE_DARK[2])]);
 
   // Player sprite (10x10 square)
-  const player = k.add([k.rect(10, 10), k.pos(24, 122), k.color(ink[0], ink[1], ink[2])]);
+  const player = k.add([k.rect(10, 10), k.pos(24, 122), k.color(SHADE_INK[0], SHADE_INK[1], SHADE_INK[2])]);
 
   // Collectable gem
-  const gem = k.add([k.rect(6, 6), k.pos(80, 70), k.color(light[0], light[1], light[2])]);
+  const gem = k.add([k.rect(6, 6), k.pos(80, 70), k.color(SHADE_LIGHT[0], SHADE_LIGHT[1], SHADE_LIGHT[2])]);
 
   let heldKeys = new Set<string>();
+  let prevKeys = new Set<string>();
   let score = 0;
   let highScore = 0;
+  let combo = 0;
 
   // Restore saved high score
   if (host?.storage) {
@@ -306,10 +316,15 @@ export default function createGame(kInit: typeof kaplay, canvas: HTMLCanvasEleme
   }
 
   const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
+  const justPressed = (key: string) => heldKeys.has(key) && !prevKeys.has(key);
 
   k.onUpdate(() => {
     const dt = Math.min(k.dt(), 0.05);
     const speed = heldKeys.has('A') ? 110 : 70;
+
+    if (justPressed('A')) {
+      host?.audio?.playSfx('dash', { gain: 0.22 });
+    }
 
     const dx = (Number(heldKeys.has('RIGHT')) - Number(heldKeys.has('LEFT'))) * speed * dt;
     const dy = (Number(heldKeys.has('DOWN')) - Number(heldKeys.has('UP'))) * speed * dt;
@@ -321,6 +336,8 @@ export default function createGame(kInit: typeof kaplay, canvas: HTMLCanvasEleme
     const dist = Math.hypot(player.pos.x - gem.pos.x, player.pos.y - gem.pos.y);
     if (dist < 8) {
       score += 10;
+      combo = Math.min(combo + 1, 8);
+      host?.audio?.playSfx('coin', { pitch: 0.95 + combo * 0.08 });
       gem.pos.x = 16 + Math.random() * 128;
       gem.pos.y = 16 + Math.random() * 96;
 
@@ -329,6 +346,8 @@ export default function createGame(kInit: typeof kaplay, canvas: HTMLCanvasEleme
         host.storage.save(JSON.stringify({ highScore }));
       }
     }
+
+    prevKeys = new Set(heldKeys);
   });
 
   return {
@@ -621,6 +640,7 @@ export function getEngineCapabilities(options: { engineId: string; deviceProfile
     `Entrypoint must be in src/ with extension ${desc.entrypointExtensions.join(' or ')}.`,
     `Allowed imports: ${desc.allowedImports.join(', ')}. Remote CDN scripts and unapproved packages are strictly rejected.`,
     'No DOM access (window, document) and no network calls (fetch, WebSocket).',
+    'Audio: use host?.audio?.playSfx(id, { gain, pitch }) for the 28-sound hybrid bank, or host?.audio?.playTone(...) for custom procedural notes.',
     'Persistence must use the Host Storage API envelope.',
     ...SAVE_AUTHORING_GUIDELINES,
   ].join('\n');
@@ -711,12 +731,12 @@ export function getGameTemplate(options: {
       '',
       '## Controls',
       '- D-Pad: UP, DOWN, LEFT, RIGHT',
-      '- Buttons: A (Action), B (Secondary)',
+      '- Buttons: A (Action), B (Secondary), START, SELECT',
       '',
       '## Notes for AI Coding Agents',
       '- Do not add remote CDN imports or unapproved npm packages.',
       '- Do not access window, document, fetch, or localStorage.',
-      '- Generate visuals, music and sound effects procedurally from source. Keep assets empty.',
+      '- Generate visuals, music and sound effects procedurally from source (or use host?.audio?.playSfx / playTone). Keep assets empty.',
       `- Render all visuals inside the ${output.width}x${output.height} coordinate space.`,
       ...SAVE_AUTHORING_GUIDELINES.map(line=>'- '+line),
     ].join('\n') + '\n',
@@ -748,18 +768,32 @@ export function getAgentCodingInstructions(engineId?: EngineId, deviceProfile?: 
 
 ${engineText}
 
-## Virtual Console Hardware Specification
+## Virtual Console Hardware Specification (Hard Boundaries)
 1. Logical Display: ${output.width} x ${output.height} pixels strictly. Aspect ratio ${output.aspectRatio}.
 2. Palette: ${output.colors} indexed colors only. Use the host's palette mapping; cosmetic palettes do not change the number of available colors.
 3. Physical Controls: ${profile.inputs.join(', ')}.
 
-## Strict Security & Sandbox Rules
+## Strict Security & Sandbox Rules (Non-Negotiable)
 - NO DOM access: 'window', 'document', and DOM element creation are strictly forbidden.
 - NO Network access: 'fetch', 'XMLHttpRequest', 'WebSocket' are strictly forbidden. Games are offline-first.
 - NO Remote imports: All code must be in local files. Do not import from 'https://...' or external CDNs.
 - NO Arbitrary packages: Only approved engine imports ('kaplay', '@slopboy/sdk', 'phaser', 'pixi.js') are allowed.
 - NO Dynamic code evaluation: 'eval()' and 'Function()' constructors are forbidden.
 - Persistence: Use the Host Storage API ('hostContext.storage.save(json)' / 'hostContext.storage.load()'). Never use 'localStorage'.
+
+## Built-In Hybrid Sound Bank & Procedural Audio
+For KAPLAY cartridges, the host provides \`host?.audio\` inside the sandbox without relaxing CSP:
+- \`host?.audio?.playSfx(id, { gain?, pitch? })\`: plays a rich multi-layer sound effect (hybrid CC0 sample + Web Audio synth fallback). Bounds: \`gain\` in \`(0, 0.5]\`, \`pitch\` in \`[0.5, 2.0]\` (great for combo scaling like \`pitch: 0.9 + combo * 0.1\`).
+- \`host?.audio?.playTone({ freq, durationMs, wave?, gain? })\`: plays a custom procedural note (\`wave\`: \`'square' | 'triangle' | 'sine' | 'sawtooth'\`) for melodies, arpeggios, or ambient motifs.
+
+Available Sound Bank IDs (28):
+${describeSoundBankForGuide()}
+
+## Creative Freedom & Craft Suggestions (Inspiration, Not Rigid Rules)
+Slopboy is an imaginary handheld — treat the ${output.width}x${output.height} screen and ${output.colors}-shade palette as a creative canvas, not a rigid formula:
+- **Invent freely:** Mix genres, build quirky toys, atmospheric micro-adventures, stealth puzzles, rhythm challenges, or fast arcade loops. You do not have to follow one fixed template as long as the controls feel clear on the 8 buttons.
+- **Play with the 4 shades:** A reliable default is Shade 0 for open space, Shade 1 for subtle background depth, Shade 2 for platforms/hazards, and Shade 3 (ink) for the hero and HUD — or flip the script with dark-mode caves, dramatic silhouettes, bold typography, or procedural dithering.
+- **Game feel ("juice"):** Consider a clean \`title -> playing -> paused (START) -> gameover/win\` flow with instant restart, clamped \`dt\` (\`Math.min(k.dt(), 0.05)\`), edge-triggered button checks, and tactile touches like coyote time, brief hit-stop, subtle \`k.shake()\`, pixel particle bursts, or pitch-scaled combos when they fit the mood.
 
 ## Save capabilities and persistence
 ${SAVE_AUTHORING_GUIDELINES.map(line=>'- '+line).join('\n')}

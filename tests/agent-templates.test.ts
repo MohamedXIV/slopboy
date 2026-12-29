@@ -105,6 +105,7 @@ test('getGameTemplate generates valid, typed, and packable KAPLAY cartridge star
 
   assert.ok(tpl.files['manifest.json']);
   assert.ok(tpl.files['src/game.ts']);
+  assert.ok(tpl.files['src/game.ts'].includes('playSfx'));
   assert.ok(tpl.files['README.md']);
 
   // Validate manifest schema
@@ -286,13 +287,16 @@ export default function setup() {}
   assert.equal(manifestDiag.file, 'manifest.json');
 });
 
-test('getAgentCodingInstructions provides concise instructions with hardware and security rules', () => {
+test('getAgentCodingInstructions provides concise instructions with hardware, sound bank, creative guidance, and security rules', () => {
   const instructions = getAgentCodingInstructions('kaplay');
   assert.ok(instructions.includes('160 x 144 pixels strictly'));
   assert.ok(instructions.includes('4 indexed colors only'));
   assert.ok(instructions.includes('NO DOM access'));
   assert.ok(instructions.includes('NO Network access'));
   assert.ok(instructions.includes('Persistence'));
+  assert.ok(instructions.includes('playSfx'));
+  assert.ok(instructions.includes('playTone'));
+  assert.ok(instructions.includes('Creative Freedom'));
 });
 
 
