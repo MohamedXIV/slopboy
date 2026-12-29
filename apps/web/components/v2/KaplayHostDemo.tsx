@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { V2_DEVICE_1000, V2_LCD_PALETTES, type V2PaletteId } from '@slopboy/hardware/v2';
 import { rasterizeFrame } from '@slopboy/runtime/protocol';
 import { HostSession, type HostAudioTone, type InputName } from '@slopboy/runtime/host-api';
+import { createSlopboySoundEngine, type HostSfxRequest, type SlopboySoundEngine } from '@slopboy/runtime/sound-bank';
 import { KaplayEngineAdapter, type KaplayDiagnostics } from '@slopboy/runtime/kaplay-adapter';
 import { browserSaveDriver } from '@slopboy/runtime/save-store';
 import './kaplay-host.css';
@@ -40,7 +41,7 @@ export default function KaplayHostDemo() {
   const sandbox = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const session = useRef<HostSession | null>(null);
-  const audioCtx = useRef<AudioContext | null>(null);
+  const soundEngine = useRef<SlopboySoundEngine | null>(null);
   const held = useRef(new Set<InputName>());
   const lastFrame = useRef<Uint8Array | null>(null);
   const paletteRef = useRef<V2PaletteId>('moss');
@@ -56,28 +57,20 @@ export default function KaplayHostDemo() {
 
   const activeCartridge = VETTED_CARTRIDGES.find(c => c.id === cartridgeId) ?? VETTED_CARTRIDGES[0];
 
-  const playHostTone = useCallback((tone: HostAudioTone) => {
-    if (typeof window === 'undefined') return;
-    const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return;
-    try {
-      if (!audioCtx.current) audioCtx.current = new Ctor();
-      const ctx = audioCtx.current;
-      if (ctx.state === 'suspended') void ctx.resume();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = tone.wave;
-      osc.frequency.setValueAtTime(tone.freq, ctx.currentTime);
-      gain.gain.setValueAtTime(tone.gain, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + tone.durationMs / 1000);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + tone.durationMs / 1000);
-    } catch {
-      // Ignore audio autoplay blocks until user gesture
+  const getSoundEngine = useCallback(() => {
+    if (!soundEngine.current) {
+      soundEngine.current = createSlopboySoundEngine({ mode: 'hybrid' });
     }
+    return soundEngine.current;
   }, []);
+
+  const playHostTone = useCallback((tone: HostAudioTone) => {
+    getSoundEngine().playTone(tone);
+  }, [getSoundEngine]);
+
+  const playHostSfx = useCallback((sfx: HostSfxRequest) => {
+    getSoundEngine().playSfx(sfx);
+  }, [getSoundEngine]);
 
   const paint = useCallback((pixels: Uint8Array) => {
     const ctx = canvas.current?.getContext('2d', { alpha: false });
@@ -131,6 +124,7 @@ export default function KaplayHostDemo() {
         paint(pixels);
       },
       onTone: playHostTone,
+      onSfx: playHostSfx,
       onStateChange: next => { if (live) setState(next); },
       onError: e => { if (live) setError(e.message); },
     });
@@ -150,7 +144,7 @@ export default function KaplayHostDemo() {
       session.current = null;
       void host.dispose();
     };
-  }, [activeCartridge, paint, playHostTone]);
+  }, [activeCartridge, paint, playHostTone, playHostSfx]);
 
   const syncButtons = useCallback(() => session.current?.setButtons([...held.current]), []);
   const press = useCallback((key: InputName) => {

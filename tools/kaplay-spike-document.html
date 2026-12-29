@@ -109,6 +109,14 @@ window.addEventListener("message", async event => {
             if (typeof wave !== "string" || !allowedWaves.has(wave)) return;
             if (typeof gain !== "number" || !Number.isFinite(gain) || gain <= 0 || gain > 0.5) return;
             post("audio", { freq, durationMs, wave, gain });
+          },
+          playSfx: (id, options = {}) => {
+            if (state !== "running") return;
+            if (typeof id !== "string" || !/^[a-z0-9_]{2,32}$/.test(id)) return;
+            const gain = options && typeof options.gain === "number" && Number.isFinite(options.gain) ? options.gain : 0.28;
+            const pitch = options && typeof options.pitch === "number" && Number.isFinite(options.pitch) ? options.pitch : 1;
+            if (gain <= 0 || gain > 0.5 || pitch < 0.5 || pitch > 2) return;
+            post("sfx", { id, gain, pitch });
           }
         }
       };
