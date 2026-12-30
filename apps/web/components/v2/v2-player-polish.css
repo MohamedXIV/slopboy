@@ -3,7 +3,7 @@
  * 2) Game-only mode START & SELECT buttons are pill-sized and never cropped.
  * 3) Fullscreen console view supports smooth player-controlled zoom.
  * 4) Light mode MODEL/001 badge keeps crisp contrast.
- * 5) Optional interactive 3D handheld view (360° orbit + live playable screen + 3D button raycast). */
+ * 5) Optional interactive 2.5D tilted perspective & true WebGL2 3D handheld views. */
 
 /* 1) Cartridge behind handheld body (v2-device-stage has isolation: isolate) */
 .v2-player .v2-hardware-body {
@@ -144,7 +144,32 @@
   border-color: #b3c7ae;
 }
 
-/* 5) Optional Interactive 3D Handheld Stage
+/* 5A) Optional Interactive 2.5D Tilted Handheld Mode */
+.v2-device-stage.v2-25d-active {
+  perspective: 1150px;
+  cursor: grab;
+}
+
+.v2-device-stage.v2-25d-active.v2-25d-dragging {
+  cursor: grabbing;
+}
+
+.v2-device-stage.v2-25d-active .v2-hardware-body {
+  transform: rotateX(var(--v2-25d-rx, -7deg)) rotateY(var(--v2-25d-ry, 16deg));
+  transform-style: preserve-3d;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+  box-shadow:
+    -6px 10px 0 var(--v2-shadow, #9eaa9c),
+    -12px 18px 0 color-mix(in srgb, var(--v2-shadow, #9eaa9c) 76%, #0c1618),
+    -16px 24px 0 rgba(10, 20, 22, 0.6),
+    -24px 42px 64px rgba(0, 0, 0, 0.65);
+}
+
+.v2-device-stage.v2-25d-active.v2-25d-dragging .v2-hardware-body {
+  transition: none;
+}
+
+/* 5B) Optional Interactive WebGL2 3D Handheld Stage
  * Match both :has(.v2-3d-stage) and .v2-3d-active so switching shell themes/palettes
  * (which re-renders V2DevicePlayer's className) can never reveal the 2D console behind 3D. */
 .v2-device-stage:has(.v2-3d-stage) .v2-hardware-body,
@@ -214,9 +239,26 @@
   transition: background-color 140ms ease, color 140ms ease;
 }
 
-.v2-3d-hud-bar button:hover {
+.v2-3d-hud-bar button:hover,
+.v2-3d-hud-bar button.is-active {
   background: rgba(209, 233, 157, 0.16);
   color: #d1e99d;
+}
+
+.v2-3d-hinge-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 4px;
+  font: 700 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.06em;
+  color: #d1e99d;
+}
+
+.v2-3d-hinge-control input[type='range'] {
+  width: 68px;
+  accent-color: #d1e99d;
+  cursor: pointer;
 }
 
 .v2-3d-sep {
@@ -246,7 +288,8 @@
     animation: none;
     opacity: 0;
   }
-  .v2-device-stage:fullscreen:not(.v2-game-mode):not(.v2-3d-active):not(:has(.v2-3d-stage)) .v2-hardware-body {
+  .v2-device-stage:fullscreen:not(.v2-game-mode):not(.v2-3d-active):not(:has(.v2-3d-stage)) .v2-hardware-body,
+  .v2-device-stage.v2-25d-active .v2-hardware-body {
     transition: none;
   }
 }

@@ -49,6 +49,36 @@ export const DEVICE_CATALOG: readonly DeviceBadgeMeta[] = [
   },
 ] as const;
 
+/**
+ * Extensible game engine registry for unified library filtering and badges.
+ * Add future engines (e.g. 'phaser4') here to automatically enable filter pills and card tags.
+ */
+export type EngineId = 'slopboy' | 'kaplay';
+
+export interface EngineBadgeMeta {
+  readonly id: EngineId;
+  readonly label: string;
+  readonly showCardTag: boolean;
+}
+
+export const ENGINE_CATALOG: readonly EngineBadgeMeta[] = [
+  { id: 'slopboy', label: 'Slopboy', showCardTag: false },
+  { id: 'kaplay', label: 'KAPLAY', showCardTag: true },
+] as const;
+
+const ENGINE_BY_ID = new Map<EngineId, EngineBadgeMeta>(
+  ENGINE_CATALOG.map(engine => [engine.id, engine]),
+);
+
+export function normalizeEngineId(engineId?: string | null): EngineId {
+  if (engineId && engineId.toLowerCase().includes('kaplay')) return 'kaplay';
+  return 'slopboy';
+}
+
+export function getEngineMeta(engineId?: string | null): EngineBadgeMeta {
+  return ENGINE_BY_ID.get(normalizeEngineId(engineId)) ?? ENGINE_CATALOG[0];
+}
+
 const DEVICE_BY_ID = new Map<DeviceId, DeviceBadgeMeta>(
   DEVICE_CATALOG.map(device => [device.id, device]),
 );

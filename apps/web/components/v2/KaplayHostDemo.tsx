@@ -10,6 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {
   V2_DEVICE_1000,
   getV2DefaultPalette,
@@ -23,7 +24,20 @@ import { KaplayEngineAdapter, type KaplayDiagnostics } from '@slopboy/runtime/ka
 import { browserSaveDriver } from '@slopboy/runtime/save-store';
 import { saveCapturedThumbnail } from './library-ratings';
 import { trackBrowserLaunch, trackBrowserPlaytime } from './library-history';
+import type { Slopboy3DDeviceProfile } from './slopboy-3d-textures';
+import type { HandheldButton } from './Slopboy3DStage';
+import './v2-player-polish.css';
 import './kaplay-host.css';
+import './kaplay-host-modes.css';
+
+const Slopboy3DStage = dynamic(() => import('./Slopboy3DStage'), {
+  ssr: false,
+  loading: () => (
+    <div className="v2-3d-fallback" role="status">
+      <strong>Loading 3D handheld…</strong>
+    </div>
+  ),
+});
 
 // Exact immutable identifiers from the checked-in vetted example manifests.
 // These are not public catalog entries and no untrusted source is accepted.
@@ -94,6 +108,7 @@ const VETTED_CARTRIDGES = [
 ] as const;
 
 type CartridgeKey = (typeof VETTED_CARTRIDGES)[number]['id'];
+type ShellViewMode = '2d' | '2.5d' | '3d';
 
 const KEYS: Record<string, InputName> = {
   ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT',
@@ -111,8 +126,8 @@ const DPAD_BUTTONS: ReadonlyArray<{ name: InputName; label: string; className: s
 
 const ANGLE_PRESETS = [
   { id: 'flat', label: 'Front', rx: 0, ry: 0 },
-  { id: 'hero', label: 'Hero 3D', rx: -7, ry: 16 },
-  { id: 'left', label: 'Left 3D', rx: -6, ry: -18 },
+  { id: 'hero', label: 'Hero 2.5D', rx: -7, ry: 16 },
+  { id: 'left', label: 'Left 2.5D', rx: -6, ry: -18 },
   { id: 'profile', label: 'Profile', rx: -4, ry: 32 },
 ] as const;
 
@@ -131,13 +146,24 @@ function getDefaultShellIdForDevice(deviceProfile: string): string {
   return sc?.defaultShellId ?? sc?.shells[0]?.id ?? 'bone';
 }
 
+function to3DDeviceProfile(id: string): Slopboy3DDeviceProfile {
+  if (id === 'slopboy-pocket' || id === 'slopboy-wide' || id === 'slopboy-fold') return id;
+  return 'slopboy-1000';
+}
+
 export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?: string }) {
   const defaultCartridge: CartridgeKey =
     VETTED_CARTRIDGES.find(c => c.id === initialCartridge)?.id ?? 'gem-miner';
   const defaultDeviceProfile =
     VETTED_CARTRIDGES.find(c => c.id === defaultCartridge)?.deviceProfile ?? 'slopboy-1000';
 
-  const stageRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null);
+  const attachStageRef = useCallback((node: HTMLDivElement | null) => {
+    stageRef.current = node;
+    setStageEl(node);
+  }, []);
+
   const sandbox = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const session = useRef<HostSession | null>(null);
@@ -191,8 +217,9 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
   const [diagnostics, setDiagnostics] = useState<KaplayDiagnostics | null>(null);
   const [heldButtons, setHeldButtons] = useState<readonly InputName[]>([]);
 
-  // 3D shell & presentation controls
-  const [viewMode, setViewMode] = useState<'console' | 'game'>('console');
+  // Unified 2D / 2.5D / 3D shell modes + Game only
+  const [shellMode, setShellMode] = useState<ShellViewMode>('2d');
+  const [gameOnly, setGameOnly] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [tiltRx, setTiltRx] = useState(-6);
   const [tiltRy, setTiltRy] = useState(14);
@@ -343,6 +370,11 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
     syncButtons();
   }, [syncButtons]);
 
+  const handle3DButton = useCallback((btn: HandheldButton, isDown: boolean) => {
+    if (isDown) press(btn);
+    else release(btn);
+  }, [press, release]);
+
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (
@@ -384,7 +416,7 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
   };
 
   const onStagePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (viewMode === 'game') return;
+    if (gameOnly || shellMode !== '2.5d') return;
     const target = event.target as HTMLElement | null;
     if (target?.closest('button,input,select,a')) return;
     orbitDrag.current = {
@@ -451,6 +483,11 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
     setShellId(getDefaultShellIdForDevice(nextCart.deviceProfile));
   };
 
+  const selectShellMode = (next: ShellViewMode) => {
+    setGameOnly(false);
+    setShellMode(next);
+  };
+
   const renderControlBtn = (key: InputName, className: string, label: string) => {
     const active = heldButtons.includes(key);
     return (
@@ -493,6 +530,9 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
   const shellAccent = activeShell?.accent ?? '#607864';
   const lcdBg = activePalette?.colors[0] ?? '#141020';
 
+  const isTilted25D = !gameOnly && shellMode === '2.5d';
+  const isWebGL3D = !gameOnly && shellMode === '3d';
+
   const stageStyle = {
     '--kh-shell': shellBase,
     '--kh-shadow': shellShadow,
@@ -500,11 +540,11 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
     '--kh-btn': shellButton,
     '--kh-accent': shellAccent,
     '--kh-lcd-bg': lcdBg,
-    '--kh-rx': `${viewMode === 'game' ? 0 : tiltRx}deg`,
-    '--kh-ry': `${viewMode === 'game' ? 0 : tiltRy}deg`,
-    '--kh-lid': `${viewMode === 'game' ? 0 : lidAngle}deg`,
-    '--kh-glare-x': `${50 + tiltRy * 1.1}%`,
-    '--kh-glare-y': `${30 - tiltRx * 1.2}%`,
+    '--kh-rx': `${isTilted25D ? tiltRx : 0}deg`,
+    '--kh-ry': `${isTilted25D ? tiltRy : 0}deg`,
+    '--kh-lid': `${isTilted25D ? lidAngle : 0}deg`,
+    '--kh-glare-x': `${50 + (isTilted25D ? tiltRy * 1.1 : 0)}%`,
+    '--kh-glare-y': `${30 - (isTilted25D ? tiltRx * 1.2 : 0)}%`,
   } as CSSProperties;
 
   const screenBlock = (
@@ -593,7 +633,7 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
       <section className="kh-toolbar" aria-label="Active handheld session">
         <div className="kh-session-id">
           <span className="kh-toolbar-kicker">
-            CARTRIDGE INSERTED / {deviceLabel.toUpperCase()} ({generation})
+            CARTRIDGE INSERTED / {deviceLabel.toUpperCase()} ({generation}) · KAPLAY
           </span>
           <h1>{activeCartridge.title}</h1>
         </div>
@@ -604,7 +644,7 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
       </section>
 
       <div className="kh-player-grid">
-        <section className="kh-device-section" aria-label="Interactive 3D virtual handheld">
+        <section className="kh-device-section" aria-label="Interactive virtual handheld">
           <div className="kh-topline">
             <div className="kh-topline-left">
               <span className="kh-topline-tag">{generation}</span>
@@ -621,8 +661,10 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
           </div>
 
           <div
-            ref={stageRef}
-            className={`kh-stage kaplay-host-stage family-${hardware.family}${viewMode === 'game' ? ' kh-game-mode' : ''}${isDragging3d ? ' is-dragging' : ''}`}
+            ref={attachStageRef}
+            className={`kh-stage kaplay-host-stage family-${hardware.family}${
+              gameOnly ? ' kh-game-mode' : ` kh-mode-${shellMode === '2.5d' ? '25d' : shellMode}`
+            }${isDragging3d ? ' is-dragging' : ''}`}
             style={stageStyle}
             onPointerDown={onStagePointerDown}
             onPointerMove={onStagePointerMove}
@@ -634,14 +676,35 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
               <span>SHELL // {(activeShell?.name ?? 'STUDIO').toUpperCase()}</span>
             </div>
             <div className="kh-stage-hud kh-stage-hud-tr" aria-hidden="true">
-              <span>3D ANGLE // X {tiltRx}° · Y {tiltRy}°</span>
-              <span>DRAG STAGE TO ORBIT</span>
+              <span>
+                {isWebGL3D
+                  ? 'WEBGL2 3D // 360° ORBIT'
+                  : isTilted25D
+                    ? `2.5D ANGLE // X ${tiltRx}° · Y ${tiltRy}°`
+                    : '2D CONSOLE // FLAT'}
+              </span>
+              <span>
+                {isWebGL3D
+                  ? 'DRAG TO ORBIT · CLICK 3D BUTTONS'
+                  : isTilted25D
+                    ? 'DRAG STAGE TO TILT'
+                    : 'SWITCH 2.5D OR 3D BELOW'}
+              </span>
             </div>
+
+            {isWebGL3D && stageEl && (
+              <Slopboy3DStage
+                stageEl={stageEl}
+                deviceProfile={to3DDeviceProfile(hardware.id)}
+                gameTitle={activeCartridge.title}
+                screenCanvasSelector=".kh-display canvas"
+                onButtonInput={handle3DButton}
+              />
+            )}
 
             <div className="kh-3d-rig">
               {hardware.family === 'folding-slab' ? (
                 <div className="kh-fold-console">
-                  {/* Upper Hinged Clamshell Lid */}
                   <div className="kh-fold-lid">
                     {renderShellDepth(FOLD_LID_DEPTH_LAYERS)}
                     <div className="kh-shell-specular" aria-hidden="true" />
@@ -658,7 +721,6 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
                     {screenBlock}
                   </div>
 
-                  {/* Cylindrical 3D Hinge Barrel */}
                   <div className="kh-fold-hinge" aria-hidden="true">
                     <span className="kh-hinge-cap" />
                     <span className="kh-hinge-bar">
@@ -669,7 +731,6 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
                     <span className="kh-hinge-cap" />
                   </div>
 
-                  {/* Lower Control Deck */}
                   <div className="kh-fold-base">
                     {renderShellDepth()}
                     <div className="kh-shell-specular" aria-hidden="true" />
@@ -778,7 +839,7 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
               )}
             </div>
 
-            {viewMode === 'game' && (
+            {gameOnly && (
               <div className="kh-game-touch" aria-label="Touch controls">
                 <div className="kh-dpad">
                   {DPAD_BUTTONS.map(({ name, label, className }) => renderControlBtn(name, className, label))}
@@ -796,10 +857,36 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
           <div className="kh-controlbar">
             <button
               type="button"
-              className={viewMode === 'game' ? 'is-active' : ''}
-              onClick={() => setViewMode(m => (m === 'game' ? 'console' : 'game'))}
+              className={!gameOnly && shellMode === '2d' ? 'is-active' : ''}
+              aria-pressed={!gameOnly && shellMode === '2d'}
+              onClick={() => selectShellMode('2d')}
             >
-              {viewMode === 'game' ? '▣ Console 3D' : '▤ Game only'}
+              ▣ 2D Console
+            </button>
+            <button
+              type="button"
+              className={!gameOnly && shellMode === '2.5d' ? 'is-active' : ''}
+              aria-pressed={!gameOnly && shellMode === '2.5d'}
+              onClick={() => selectShellMode('2.5d')}
+            >
+              ◧ 2.5D view
+            </button>
+            <button
+              type="button"
+              className={!gameOnly && shellMode === '3d' ? 'is-active' : ''}
+              aria-pressed={!gameOnly && shellMode === '3d'}
+              data-testid="kaplay-toggle-3d"
+              onClick={() => selectShellMode('3d')}
+            >
+              ◇ 3D view
+            </button>
+            <button
+              type="button"
+              className={gameOnly ? 'is-active' : ''}
+              aria-pressed={gameOnly}
+              onClick={() => setGameOnly(g => !g)}
+            >
+              ▤ Game only
             </button>
             <button type="button" className={fullscreen ? 'is-active' : ''} onClick={() => void toggleFullscreen()}>
               {fullscreen ? '↙ Exit fullscreen' : '⛶ Fullscreen'}
@@ -921,64 +1008,66 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
             )}
           </div>
 
-          <div className="kh-panel">
-            <div className="kh-panel-head">
-              <h2>3D Hardware Angle</h2>
-              <span>Drag or slide</span>
-            </div>
-            <div className="kh-angle-presets">
-              {ANGLE_PRESETS.map(p => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={`kh-pill${tiltRx === p.rx && tiltRy === p.ry ? ' is-active' : ''}`}
-                  onClick={() => { setTiltRx(p.rx); setTiltRy(p.ry); }}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-            <div className="kh-sliders">
-              <label>
-                <span>Rotate Y (Left / Right) <strong>{tiltRy}°</strong></span>
-                <input
-                  type="range"
-                  min={-42}
-                  max={42}
-                  value={tiltRy}
-                  onChange={e => setTiltRy(Number(e.target.value))}
-                />
-              </label>
-              <label>
-                <span>Tilt X (Up / Down) <strong>{tiltRx}°</strong></span>
-                <input
-                  type="range"
-                  min={-28}
-                  max={28}
-                  value={tiltRx}
-                  onChange={e => setTiltRx(Number(e.target.value))}
-                />
-              </label>
-              {hardware.family === 'folding-slab' && (
+          {shellMode === '2.5d' && !gameOnly && (
+            <div className="kh-panel">
+              <div className="kh-panel-head">
+                <h2>2.5D Hardware Angle</h2>
+                <span>Drag or slide</span>
+              </div>
+              <div className="kh-angle-presets">
+                {ANGLE_PRESETS.map(p => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`kh-pill${tiltRx === p.rx && tiltRy === p.ry ? ' is-active' : ''}`}
+                    onClick={() => { setTiltRx(p.rx); setTiltRy(p.ry); }}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              <div className="kh-sliders">
                 <label>
-                  <span>Clamshell Hinge Open <strong>{lidAngle}°</strong></span>
+                  <span>Rotate Y (Left / Right) <strong>{tiltRy}°</strong></span>
                   <input
                     type="range"
-                    min={0}
-                    max={34}
-                    value={lidAngle}
-                    onChange={e => setLidAngle(Number(e.target.value))}
+                    min={-42}
+                    max={42}
+                    value={tiltRy}
+                    onChange={e => setTiltRy(Number(e.target.value))}
                   />
                 </label>
-              )}
+                <label>
+                  <span>Tilt X (Up / Down) <strong>{tiltRx}°</strong></span>
+                  <input
+                    type="range"
+                    min={-28}
+                    max={28}
+                    value={tiltRx}
+                    onChange={e => setTiltRx(Number(e.target.value))}
+                  />
+                </label>
+                {hardware.family === 'folding-slab' && (
+                  <label>
+                    <span>Clamshell Hinge Open <strong>{lidAngle}°</strong></span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={34}
+                      value={lidAngle}
+                      onChange={e => setLidAngle(Number(e.target.value))}
+                    />
+                  </label>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="kh-specs">
             <div><span>DEVICE</span><strong>{deviceLabel}</strong></div>
             <div><span>DISPLAY</span><strong>{hardware.display.width} × {hardware.display.height}</strong></div>
             <div><span>COLORS</span><strong>{hardware.display.indexedColors} indexed</strong></div>
-            <div><span>AUDIO</span><strong>Hybrid Sound Bank</strong></div>
+            <div><span>ENGINE</span><strong>KAPLAY</strong></div>
           </div>
         </aside>
       </div>
