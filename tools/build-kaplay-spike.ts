@@ -125,6 +125,7 @@ loadKaplayEngineSource()
       buildVettedKaplayExample("examples/kaplay-star-hopper", "apps/web/public/v2/kaplay-star-hopper.html", "Star Hopper", engine),
       buildVettedKaplayExample("examples/kaplay-crypt-blade", "apps/web/public/v2/kaplay-crypt-blade.html", "Crypt Blade", engine),
       buildVettedKaplayExample("examples/kaplay-sky-climber", "apps/web/public/v2/kaplay-sky-climber.html", "Sky Climber", engine),
+      buildVettedKaplayExample("examples/kaplay-pocket-pulse", "apps/web/public/v2/kaplay-pocket-pulse.html", "Pocket Pulse", engine),
       buildVettedKaplayExample("examples/kaplay-neon-drift", "apps/web/public/v2/kaplay-neon-drift.html", "Neon Drift", engine),
       buildVettedKaplayExample("examples/kaplay-prism-realm", "apps/web/public/v2/kaplay-prism-realm.html", "Prism Realm", engine),
       buildKaplayRuntimeShell(engine),
