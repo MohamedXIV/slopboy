@@ -142,7 +142,7 @@ export default function createPocketPulseGame(
     canvas,
     width: W,
     height: H,
-    background: PAL16[0],
+    background: [PAL16[0][0], PAL16[0][1], PAL16[0][2]],
     global: false,
     crisp: true,
     touchToMouse: false,
