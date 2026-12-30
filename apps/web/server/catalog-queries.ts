@@ -22,7 +22,7 @@ export const LIST_PUBLIC_GAME_STATS_SQL=[
   "  ur.rating::int AS user_rating,",
   "  COALESCE(ps.play_count,0)::bigint AS play_count,",
   "  COALESCE(ps.total_playtime_ms,0)::bigint AS total_playtime_ms",
-  "FROM unnest($1::uuid[]) AS g(id)",
+  "FROM unnest(string_to_array($1::text,',')::uuid[]) AS g(id)",
   "LEFT JOIN LATERAL (",
   "  SELECT ROUND(AVG(gr.rating)::numeric,2)::float8 AS average_rating, COUNT(gr.id)::int AS rating_count",
   "  FROM public.game_ratings gr WHERE gr.game_id=g.id",

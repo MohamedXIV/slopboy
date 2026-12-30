@@ -66,6 +66,8 @@ export async function startTestDatabase(port:number){
           ON public.games TO slopboy_runtime;
         GRANT SELECT(id,game_id,status,engine_id,engine_version,device_profile) ON public.game_revisions TO slopboy_runtime;
         GRANT SELECT(id) ON public.users TO slopboy_runtime;
+        GRANT SELECT(id,game_id,user_id,rating) ON public.game_ratings TO slopboy_runtime;
+        GRANT SELECT(game_id,play_count,total_playtime_ms) ON public.game_play_stats TO slopboy_runtime;
         GRANT SELECT ON public.published_playable_games TO slopboy_runtime;
       `});
     }finally{process.env.PATH=previous;}

@@ -74,22 +74,26 @@ export async function listPublicCatalog(page:CatalogPage,subjectId:string|null=n
     .map(r=>(r as CatalogRow).id)
     .filter((id):id is string=>typeof id==='string'&&isGameUuid(id));
   if(gameIds.length>0){
-    const statRows=await db.query(LIST_PUBLIC_GAME_STATS_SQL,[gameIds,subjectId]);
-    for(const r of statRows){
-      const rec=r as CatalogRow;
-      if(typeof rec.game_id!=='string')continue;
-      const avg=Number(rec.average_rating??0);
-      const count=Number(rec.rating_count??0);
-      const userRaw=rec.user_rating===null||rec.user_rating===undefined?null:Number(rec.user_rating);
-      const plays=Number(rec.play_count??0);
-      const playtime=Number(rec.total_playtime_ms??0);
-      statsByGame.set(rec.game_id,{
-        averageRating:Number.isFinite(avg)?avg:0,
-        ratingCount:Number.isFinite(count)?count:0,
-        userRating:userRaw!==null&&Number.isInteger(userRaw)&&userRaw>=1&&userRaw<=5?userRaw:null,
-        playCount:Number.isFinite(plays)?plays:0,
-        totalPlaytimeMs:Number.isFinite(playtime)?playtime:0,
-      });
+    try{
+      const statRows=await db.query(LIST_PUBLIC_GAME_STATS_SQL,[gameIds.join(','),subjectId]);
+      for(const r of statRows){
+        const rec=r as CatalogRow;
+        if(typeof rec.game_id!=='string')continue;
+        const avg=Number(rec.average_rating??0);
+        const count=Number(rec.rating_count??0);
+        const userRaw=rec.user_rating===null||rec.user_rating===undefined?null:Number(rec.user_rating);
+        const plays=Number(rec.play_count??0);
+        const playtime=Number(rec.total_playtime_ms??0);
+        statsByGame.set(rec.game_id,{
+          averageRating:Number.isFinite(avg)?avg:0,
+          ratingCount:Number.isFinite(count)?count:0,
+          userRating:userRaw!==null&&Number.isInteger(userRaw)&&userRaw>=1&&userRaw<=5?userRaw:null,
+          playCount:Number.isFinite(plays)?plays:0,
+          totalPlaytimeMs:Number.isFinite(playtime)?playtime:0,
+        });
+      }
+    }catch{
+      // Fall back to zeroed stats if optional ratings/play-stats tables are unavailable to the DB role.
     }
   }
   const games=visible.map(row=>{
