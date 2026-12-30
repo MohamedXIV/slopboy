@@ -128,9 +128,9 @@ function getDefaultShellIdForDevice(deviceProfile: string): string {
 
 export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?: string }) {
   const defaultCartridge: CartridgeKey =
-    VETTED_CARTRIDGES.find(c => c.id === initialCartridge)?.id ?? 'neon-drift';
+    VETTED_CARTRIDGES.find(c => c.id === initialCartridge)?.id ?? 'gem-miner';
   const defaultDeviceProfile =
-    VETTED_CARTRIDGES.find(c => c.id === defaultCartridge)?.deviceProfile ?? 'slopboy-wide';
+    VETTED_CARTRIDGES.find(c => c.id === defaultCartridge)?.deviceProfile ?? 'slopboy-1000';
 
   const stageRef = useRef<HTMLDivElement>(null);
   const sandbox = useRef<HTMLDivElement>(null);
@@ -578,7 +578,7 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
 
           <div
             ref={stageRef}
-            className={`kh-stage family-${hardware.family}${viewMode === 'game' ? ' kh-game-mode' : ''}${isDragging3d ? ' is-dragging' : ''}`}
+            className={`kh-stage kaplay-host-stage family-${hardware.family}${viewMode === 'game' ? ' kh-game-mode' : ''}${isDragging3d ? ' is-dragging' : ''}`}
             style={stageStyle}
             onPointerDown={onStagePointerDown}
             onPointerMove={onStagePointerMove}
@@ -778,6 +778,29 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
         </section>
 
         <aside className="kh-sidebar" aria-label="Hardware studio settings">
+          {/* Live Compositor stays above the fold in the sidebar so Chromium never throttles WebGL */}
+          <div className="kh-panel kh-compositor-panel">
+            <div className="kh-panel-head">
+              <h2>Live Engine Compositor</h2>
+              <span data-testid="kaplay-host-state">{state}</span>
+            </div>
+            <div className="kh-compositor-row">
+              <div
+                ref={sandbox}
+                className="kh-sandbox kaplay-host-sandbox"
+                style={{ width: `${hardware.display.width}px`, height: `${hardware.display.height}px` }}
+                aria-label="Live raw engine renderer, diagnostic only"
+              />
+              <dl className="kh-mini-metrics">
+                <div><dt>Frames</dt><dd data-testid="kaplay-host-frames">{frames}</dd></div>
+                <div><dt>FPS</dt><dd data-testid="kaplay-host-fps">{presentFps || '—'}</dd></div>
+                <div><dt>SFX</dt><dd>{diagnostics?.audioSfx ?? 0}</dd></div>
+                <div><dt>Capture</dt><dd>{diagnostics?.averageCaptureMs.toFixed(1) ?? '—'} ms</dd></div>
+              </dl>
+            </div>
+            {error && <p role="alert" className="kh-error">{error}</p>}
+          </div>
+
           <div className="kh-panel">
             <div className="kh-panel-head">
               <h2>Cartridge</h2>
@@ -915,38 +938,6 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
           </div>
         </aside>
       </div>
-
-      {/* Developer Diagnostics — keeps live raw WebGL visibly composited to prevent Chromium throttling */}
-      <section className="kh-dev-panel" aria-label="Runtime diagnostics and compositor">
-        <div className="kh-dev-header">
-          <div>
-            <h2>Engine Lab Diagnostics</h2>
-            <p>Isolated KAPLAY 3001.0.19 sandbox · raw compositor remains visibly mounted to prevent browser throttling.</p>
-          </div>
-        </div>
-        <div className="kh-dev-grid">
-          <dl className="kh-metrics">
-            <div><dt>Device</dt><dd>{deviceLabel}</dd></div>
-            <div><dt>Host</dt><dd data-testid="kaplay-host-state">{state}</dd></div>
-            <div><dt>Frames</dt><dd data-testid="kaplay-host-frames">{frames}</dd></div>
-            <div><dt>FPS</dt><dd data-testid="kaplay-host-fps">{presentFps || '—'}</dd></div>
-            <div><dt>Opaque</dt><dd>{String(diagnostics?.opaque ?? false)}</dd></div>
-            <div><dt>WebGL</dt><dd>{String(diagnostics?.webgl ?? false)}</dd></div>
-            <div><dt>Audio SFX</dt><dd>{diagnostics?.audioSfx ?? 0}</dd></div>
-            <div><dt>Capture</dt><dd>{diagnostics?.averageCaptureMs.toFixed(2) ?? '—'} ms</dd></div>
-          </dl>
-          <div className="kh-raw-box">
-            <span className="kh-raw-label">RAW WEBGL COMPOSITOR</span>
-            <div
-              ref={sandbox}
-              className="kh-sandbox"
-              style={{ width: `${hardware.display.width}px`, height: `${hardware.display.height}px` }}
-              aria-label="Live raw engine renderer, diagnostic only"
-            />
-          </div>
-        </div>
-        {error && <p role="alert" className="kh-error">{error}</p>}
-      </section>
     </main>
   );
 }
