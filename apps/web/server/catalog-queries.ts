@@ -7,27 +7,28 @@ export const LIST_PUBLIC_GAMES_SQL=[
   "g.visibility,g.status,g.created_at::text AS cursor_created_at,",
   `CASE WHEN g.owner_id='${PLATFORM_OWNER_ID}'::uuid THEN 'platform' ELSE 'user' END AS owner_kind,`,
   "g.updated_at::text AS updated_at,r.id::text AS revision_id,",
-  "r.engine_id,r.engine_version,r.device_profile,",
-  "COALESCE(rt.average_rating,0)::float8 AS average_rating,",
-  "COALESCE(rt.rating_count,0)::int AS rating_count,",
-  "COALESCE(ps.play_count,0)::bigint AS play_count,",
-  "COALESCE(ps.total_playtime_ms,0)::bigint AS total_playtime_ms",
+  "r.engine_id,r.engine_version,r.device_profile",
   "FROM public.games g",
   "JOIN public.game_revisions r ON r.id=g.current_published_revision_id AND r.game_id=g.id",
-  "LEFT JOIN LATERAL (",
-  "  SELECT ROUND(AVG(gr.rating)::numeric,2)::float8 AS average_rating, COUNT(gr.id)::int AS rating_count",
-  "  FROM public.game_ratings gr WHERE gr.game_id=g.id",
-  ") rt ON TRUE",
-  "LEFT JOIN public.game_play_stats ps ON ps.game_id=g.id",
   "WHERE g.visibility='public' AND g.status='published' AND r.status='published'",
   "AND ($1::timestamptz IS NULL OR (g.created_at,g.id)<($1::timestamptz,$2::uuid))",
   "ORDER BY g.created_at DESC,g.id DESC LIMIT $3::int"
 ].join('\n');
 
-export const LIST_USER_RATINGS_FOR_GAMES_SQL=[
-  "SELECT game_id::text AS game_id, rating::int AS rating",
-  "FROM public.game_ratings",
-  "WHERE user_id=$1::uuid AND game_id = ANY($2::uuid[])"
+export const LIST_PUBLIC_GAME_STATS_SQL=[
+  "SELECT g.id::text AS game_id,",
+  "  COALESCE(rt.average_rating,0)::float8 AS average_rating,",
+  "  COALESCE(rt.rating_count,0)::int AS rating_count,",
+  "  ur.rating::int AS user_rating,",
+  "  COALESCE(ps.play_count,0)::bigint AS play_count,",
+  "  COALESCE(ps.total_playtime_ms,0)::bigint AS total_playtime_ms",
+  "FROM unnest($1::uuid[]) AS g(id)",
+  "LEFT JOIN LATERAL (",
+  "  SELECT ROUND(AVG(gr.rating)::numeric,2)::float8 AS average_rating, COUNT(gr.id)::int AS rating_count",
+  "  FROM public.game_ratings gr WHERE gr.game_id=g.id",
+  ") rt ON TRUE",
+  "LEFT JOIN public.game_ratings ur ON ur.game_id=g.id AND $2::uuid IS NOT NULL AND ur.user_id=$2::uuid",
+  "LEFT JOIN public.game_play_stats ps ON ps.game_id=g.id"
 ].join('\n');
 
 /** A verified owner may inspect its own *latest* draft revision metadata.
