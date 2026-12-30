@@ -1,0 +1,35 @@
+/* Shell view mode overrides for KaplayHostDemo (2D flat, 2.5D extruded, 3D WebGL2). */
+
+/* 2D flat mode: clean classic front-facing handheld with no perspective tilt or extrusion slices */
+.kh-stage.kh-mode-2d {
+  cursor: default;
+}
+
+.kh-stage.kh-mode-2d .kh-3d-rig {
+  transform: none !important;
+}
+
+.kh-stage.kh-mode-2d .kh-shell-slice,
+.kh-stage.kh-mode-2d .kh-shell-back {
+  display: none;
+}
+
+.kh-stage.kh-mode-2d .kh-fold-lid {
+  transform: none !important;
+}
+
+/* 3D WebGL2 mode: keep live 2D canvas mounted to feed WebGL2 screen texture while hiding CSS shell */
+.kh-stage.kh-mode-3d {
+  cursor: default;
+  padding: 0;
+}
+
+.kh-stage.kh-mode-3d .kh-3d-rig {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.kh-stage.kh-mode-3d .kh-stage-hud-tr {
+  opacity: 0.72;
+}

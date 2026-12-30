@@ -74,7 +74,7 @@
   margin-top: 24px;
 }
 
-/* Unified Device Filter, Genre Filter, Sort & Search Controls */
+/* Unified Device Filter, Engine Filter, Genre Filter, Sort & Search Controls */
 .v2-library-controls {
   margin-top: 32px;
   padding: 16px 18px;
@@ -188,6 +188,7 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 22px;
 }
+.v2-library-card,
 .v2-library-game {
   background: var(--sb-ui-surface, var(--surface));
   color: var(--sb-ui-ink, var(--foreground));
@@ -200,6 +201,7 @@
   flex-direction: column;
   transition: border-color 150ms ease;
 }
+.v2-library-card:hover,
 .v2-library-game:hover {
   border-color: color-mix(in srgb, var(--sb-ui-primary, var(--accent)) 45%, var(--border));
 }
@@ -219,6 +221,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  flex-wrap: wrap;
 }
 .v2-library-title h3 {
   font-size: 20px;
@@ -226,6 +229,24 @@
   letter-spacing: -0.02em;
   margin: 0;
   color: var(--sb-ui-ink, var(--foreground));
+}
+.v2-title-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.v2-engine-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 800 9.5px/1.2 ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  color: var(--foreground);
 }
 
 /* Multi-Device Compatibility Badges */
@@ -296,15 +317,6 @@
 .v2-rating-meta strong {
   color: var(--foreground);
   font-weight: 700;
-}
-.v2-showcase-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-  font: 600 11.5px/1.3 ui-monospace, monospace;
-  color: var(--muted);
 }
 
 .v2-library-card-details > p {
@@ -457,6 +469,7 @@
 }
 @media (max-width: 680px) {
   .v2-cart-grid { grid-template-columns: 1fr; }
+  .v2-library-card,
   .v2-library-game { max-width: 530px; }
   .v2-shelf-heading { flex-wrap: wrap; }
   .v2-library-inner { padding-top: 28px; }
@@ -467,5 +480,5 @@
   .v2-library-intro h1 { font-size: 38px; letter-spacing: -0.03em; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .v2-library-game, .v2-cart-shell, .v2-star-btn { transition: none; }
+  .v2-library-card, .v2-library-game, .v2-cart-shell, .v2-star-btn { transition: none; }
 }
