@@ -18,6 +18,15 @@ const ZOOM_MIN = 0.85;
 const ZOOM_MAX = 1.6;
 const ZOOM_STEP = 0.15;
 
+type ShellViewMode = '2d' | '2.5d' | '3d';
+
+const TILT_PRESETS = [
+  {id: 'hero', label: 'Hero', rx: -7, ry: 16},
+  {id: 'left', label: 'Left', rx: -6, ry: -18},
+  {id: 'profile', label: 'Profile', rx: -4, ry: 28},
+  {id: 'flat', label: 'Flat', rx: 0, ry: 0},
+] as const;
+
 function dispatchSelectKey(type: 'keydown' | 'keyup') {
   window.dispatchEvent(new KeyboardEvent(type, {key: 'Backspace', code: 'Backspace', bubbles: true}));
 }
@@ -26,8 +35,8 @@ function dispatchSelectKey(type: 'keydown' | 'keyup') {
  * Enhances V2DevicePlayer without altering game runtime isolation:
  * - Adds a SELECT touch button alongside START in Game-only mode.
  * - Adds player-controlled Zoom controls in Fullscreen Console view.
- * - Adds an optional 3D view toggle in the control bar (between Fullscreen & Restart,
- *   keeping Restart as the sole match for `.v2-controlbar button:last-child`).
+ * - Adds optional 2.5D tilted perspective and true WebGL2 3D view toggles in the control bar
+ *   (keeping Restart as the sole match for `.v2-controlbar button:last-child`).
  */
 export default function PlayerStageEnhancer() {
   const [facepad, setFacepad] = useState<HTMLElement | null>(null);
@@ -37,7 +46,9 @@ export default function PlayerStageEnhancer() {
   const [controlSlot, setControlSlot] = useState<HTMLElement | null>(null);
   const [controlBar, setControlBar] = useState<HTMLElement | null>(null);
   const [stageEl, setStageEl] = useState<HTMLElement | null>(null);
-  const [is3D, setIs3D] = useState(false);
+  const [shellMode, setShellMode] = useState<ShellViewMode>('2d');
+  const [tiltRx, setTiltRx] = useState(-7);
+  const [tiltRy, setTiltRy] = useState(16);
 
   useEffect(() => {
     let insertedSlot: HTMLSpanElement | null = null;
@@ -78,9 +89,9 @@ export default function PlayerStageEnhancer() {
       const stage = document.querySelector<HTMLElement>('.v2-device-stage');
       setStageEl(prev => (prev === stage ? prev : stage));
 
-      // Automatically exit 3D view if user switches into Game-only mode
+      // Automatically exit 2.5D / 3D view if user switches into Game-only mode
       if (stage?.classList.contains('v2-game-mode')) {
-        setIs3D(false);
+        setShellMode('2d');
       }
 
       const fs = document.fullscreenElement;
@@ -111,15 +122,66 @@ export default function PlayerStageEnhancer() {
 
   useEffect(() => {
     if (!stageEl) return;
-    if (is3D) {
-      stageEl.classList.add('v2-3d-active');
+    stageEl.classList.toggle('v2-3d-active', shellMode === '3d');
+    stageEl.classList.toggle('v2-25d-active', shellMode === '2.5d');
+    if (shellMode === '2.5d') {
+      stageEl.style.setProperty('--v2-25d-rx', `${tiltRx}deg`);
+      stageEl.style.setProperty('--v2-25d-ry', `${tiltRy}deg`);
     } else {
-      stageEl.classList.remove('v2-3d-active');
+      stageEl.style.removeProperty('--v2-25d-rx');
+      stageEl.style.removeProperty('--v2-25d-ry');
     }
     return () => {
-      stageEl.classList.remove('v2-3d-active');
+      stageEl.classList.remove('v2-3d-active', 'v2-25d-active');
+      stageEl.style.removeProperty('--v2-25d-rx');
+      stageEl.style.removeProperty('--v2-25d-ry');
     };
-  }, [stageEl, is3D]);
+  }, [stageEl, shellMode, tiltRx, tiltRy]);
+
+  // Interactive pointer drag-to-orbit on the stage while in 2.5D mode
+  useEffect(() => {
+    if (!stageEl || shellMode !== '2.5d') return;
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let baseRx = tiltRx;
+    let baseRy = tiltRy;
+
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('button,input,select,a')) return;
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      baseRx = tiltRx;
+      baseRy = tiltRy;
+      stageEl.classList.add('v2-25d-dragging');
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      setTiltRy(Math.max(-36, Math.min(36, Math.round(baseRy + dx * 0.3))));
+      setTiltRx(Math.max(-24, Math.min(24, Math.round(baseRx - dy * 0.25))));
+    };
+    const onUp = () => {
+      if (!dragging) return;
+      dragging = false;
+      stageEl.classList.remove('v2-25d-dragging');
+    };
+
+    stageEl.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      stageEl.classList.remove('v2-25d-dragging');
+      stageEl.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [stageEl, shellMode, tiltRx, tiltRy]);
 
   useEffect(() => {
     if (!fsStage) return;
@@ -136,6 +198,15 @@ export default function PlayerStageEnhancer() {
     });
   };
 
+  const selectShellMode = (target: ShellViewMode) => {
+    const next: ShellViewMode = shellMode === target ? '2d' : target;
+    if (next !== '2d' && stageEl?.classList.contains('v2-game-mode') && controlBar) {
+      const modeBtn = controlBar.querySelector<HTMLButtonElement>('button');
+      modeBtn?.click();
+    }
+    setShellMode(next);
+  };
+
   return (
     <>
       {controlSlot &&
@@ -143,27 +214,49 @@ export default function PlayerStageEnhancer() {
           <>
             <button
               type="button"
-              className={is3D ? 'is-active' : ''}
-              aria-pressed={is3D}
-              data-testid="toggle-3d-view"
-              onClick={() => {
-                // If currently in Game-only mode, switch back to console view first
-                if (!is3D && stageEl?.classList.contains('v2-game-mode') && controlBar) {
-                  const modeBtn = controlBar.querySelector<HTMLButtonElement>('button');
-                  modeBtn?.click();
-                }
-                setIs3D(v => !v);
-              }}
+              className={shellMode === '2.5d' ? 'is-active' : ''}
+              aria-pressed={shellMode === '2.5d'}
+              data-testid="toggle-25d-view"
+              onClick={() => selectShellMode('2.5d')}
             >
-              {is3D ? '▣ 2D Console' : '◇ 3D view'}
+              {shellMode === '2.5d' ? '▣ 2D Console' : '◧ 2.5D view'}
             </button>
-            {/* Trailing sentinel ensures this button never matches `.v2-controlbar button:last-child` (Restart). */}
+            <button
+              type="button"
+              className={shellMode === '3d' ? 'is-active' : ''}
+              aria-pressed={shellMode === '3d'}
+              data-testid="toggle-3d-view"
+              onClick={() => selectShellMode('3d')}
+            >
+              {shellMode === '3d' ? '▣ 2D Console' : '◇ 3D view'}
+            </button>
+            {/* Trailing sentinel ensures these buttons never match `.v2-controlbar button:last-child` (Restart). */}
             <span hidden aria-hidden="true" />
           </>,
           controlSlot
         )}
 
-      {is3D && stageEl && createPortal(<Slopboy3DStage stageEl={stageEl} />, stageEl)}
+      {shellMode === '2.5d' && stageEl &&
+        createPortal(
+          <div className="v2-3d-hud-bar" role="group" aria-label="2.5D handheld angle presets" data-testid="v2-25d-hud">
+            {TILT_PRESETS.map(p => (
+              <button
+                key={p.id}
+                type="button"
+                className={tiltRx === p.rx && tiltRy === p.ry ? 'is-active' : ''}
+                onClick={() => {
+                  setTiltRx(p.rx);
+                  setTiltRy(p.ry);
+                }}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>,
+          stageEl
+        )}
+
+      {shellMode === '3d' && stageEl && createPortal(<Slopboy3DStage stageEl={stageEl} />, stageEl)}
 
       {facepad &&
         createPortal(
