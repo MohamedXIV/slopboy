@@ -315,10 +315,22 @@ export default function createSkyClimber(
     }
   }
 
+  let saveDirty = false;
+  let saveCooldown = 0;
+
+  const flushHighScore = (): void => {
+    if (saveDirty && saveCooldown <= 0) {
+      host?.storage?.save(JSON.stringify({ highScore }));
+      saveDirty = false;
+      saveCooldown = 0.6;
+    }
+  };
+
   const persistHighScore = (): void => {
     if (score > highScore) {
       highScore = score;
-      host?.storage?.save(JSON.stringify({ highScore }));
+      saveDirty = true;
+      flushHighScore();
     }
   };
 
@@ -616,6 +628,8 @@ export default function createSkyClimber(
     updates++;
     const dt = Math.min(k.dt(), 0.05);
     elapsed += dt;
+    if (saveCooldown > 0) saveCooldown = Math.max(0, saveCooldown - dt);
+    flushHighScore();
 
     if (mode === 'title') {
       if (justPressed('START') || justPressed('A')) {
