@@ -76,6 +76,12 @@ const KEYS: Record<string, InputName> = {
 };
 const CONTROLS: readonly InputName[] = ['UP', 'LEFT', 'RIGHT', 'DOWN', 'A', 'B', 'START', 'SELECT'];
 
+function getDefaultPaletteIdForDevice(deviceProfile: string): string {
+  const hw = getV2HardwareProfile(deviceProfile) ?? V2_DEVICE_1000;
+  const sc = getV2DeviceShowcase(hw.id);
+  return sc?.defaultPaletteId ?? sc?.palettes[0]?.id ?? 'moss';
+}
+
 export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?: string }) {
   const defaultCartridge: CartridgeKey =
     VETTED_CARTRIDGES.find(c => c.id === initialCartridge)?.id ?? 'gem-miner';
@@ -94,7 +100,7 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
     [activeCartridge.deviceProfile],
   );
   const showcase = useMemo(() => getV2DeviceShowcase(hardware.id), [hardware.id]);
-  const devicePalettes = showcase?.palettes ?? [];
+  const devicePalettes = useMemo(() => showcase?.palettes ?? [], [showcase]);
   const defaultPaletteId = showcase?.defaultPaletteId ?? devicePalettes[0]?.id ?? 'moss';
 
   const [paletteId, setPaletteId] = useState<string>(defaultPaletteId);
@@ -106,19 +112,15 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
     activePalette?.colors ?? getV2DefaultPalette(hardware.id),
   );
   const hardwareRef = useRef(hardware);
-  hardwareRef.current = hardware;
 
   const [muted, setMuted] = useState(false);
+  const mutedRef = useRef(false);
   const [state, setState] = useState('booting');
   const [error, setError] = useState('');
   const [frames, setFrames] = useState(0);
   const [presentFps, setPresentFps] = useState(0);
   const fpsWindow = useRef({ time: 0, frames: 0 });
   const [diagnostics, setDiagnostics] = useState<KaplayDiagnostics | null>(null);
-
-  useEffect(() => {
-    setPaletteId(defaultPaletteId);
-  }, [defaultPaletteId]);
 
   const getSoundEngine = useCallback(() => {
     if (!soundEngine.current) {
@@ -146,16 +148,19 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
   }, []);
 
   useEffect(() => {
+    hardwareRef.current = hardware;
     activePaletteColorsRef.current = activePalette?.colors ?? getV2DefaultPalette(hardware.id);
     if (lastFrame.current) paint(lastFrame.current);
-  }, [activePalette, hardware.id, paint]);
+  }, [activePalette, hardware, paint]);
 
   useEffect(() => {
+    mutedRef.current = muted;
     session.current?.setMuted(muted);
   }, [muted]);
 
   useEffect(() => {
     const target = sandbox.current;
+    const heldButtons = held.current;
     if (!target) return;
     let live = true;
     lastFrame.current = null;
@@ -186,7 +191,7 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
       hardware,
       adapter,
       saveDriver: browserSaveDriver,
-      muted,
+      muted: mutedRef.current,
       onFrame: pixels => {
         lastFrame.current = new Uint8Array(pixels);
         paint(pixels);
@@ -208,7 +213,7 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
     })();
     return () => {
       live = false;
-      held.current.clear();
+      heldButtons.clear();
       session.current = null;
       void host.dispose();
     };
@@ -268,12 +273,14 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
     else if (host?.state === 'paused') host.resume();
   };
   const switchCartridge = (nextId: CartridgeKey) => {
+    const nextCart = VETTED_CARTRIDGES.find(c => c.id === nextId) ?? VETTED_CARTRIDGES[0];
     setError('');
     setFrames(0);
     setPresentFps(0);
     setDiagnostics(null);
     setState('booting');
     setCartridgeId(nextId);
+    setPaletteId(getDefaultPaletteIdForDevice(nextCart.deviceProfile));
   };
 
   const deviceLabel = showcase?.name ?? 'Slopboy 1000';
