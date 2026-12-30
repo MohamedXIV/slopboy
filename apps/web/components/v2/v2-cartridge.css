@@ -3,7 +3,8 @@
 .v2-cart-grip{display:flex;justify-content:space-between;margin:0 12px 11px}.v2-cart-grip i{height:10px;width:12%;background:#0d1b1d;border-radius:5px}
 .v2-cart-label{overflow:hidden;border-radius:6px;background:var(--cart-secondary);border:2px solid #cbd2bd}
 .v2-cart-serial{display:block;padding:6px 10px;background:var(--cart-highlight);font:900 9px ui-monospace,monospace;letter-spacing:1px;color:var(--cart-secondary)}
-.v2-cart-artwork{display:block;width:100%;height:130px;object-fit:cover}
+.v2-cart-artwork{display:block;width:100%;height:130px;object-fit:cover;image-rendering:pixelated}
+.v2-cart-artwork--captured{background:#0b1014}
 .v2-cart-title{padding:9px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:8px;background:#15252bec;color:#f2f5e3}
 .v2-cart-title strong{font-size:15px}.v2-cart-title span{font:800 8px ui-monospace,monospace;color:#c2d6b6}
 .v2-cart-contacts{height:15px;margin:12px 17px 0;background:#08191a;display:flex;justify-content:center;gap:7px;padding:2px 5px;border-radius:3px}

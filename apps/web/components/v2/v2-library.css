@@ -74,8 +74,62 @@
   margin-top: 24px;
 }
 
+/* Unified Device Filter, Genre Filter, Sort & Search Controls */
+.v2-library-controls {
+  margin-top: 32px;
+  padding: 16px 18px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: var(--sb-ui-surface, var(--surface));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.v2-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.v2-filter-row--split {
+  justify-content: space-between;
+  padding-top: 10px;
+  border-top: 1px solid var(--separator);
+}
+.v2-filter-label {
+  font: 800 10px/1 ui-monospace, monospace;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  margin-right: 4px;
+}
+.v2-controls-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.v2-sort-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.v2-sort-select {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--sb-ui-soft, var(--surface-secondary));
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.v2-search-wrap {
+  width: min(100%, 240px);
+}
+
 .v2-shelf {
-  margin: 48px 0 44px;
+  margin: 40px 0 44px;
 }
 .v2-shelf-heading {
   display: flex;
@@ -145,7 +199,7 @@
 }
 .v2-library-card-details {
   flex: 1;
-  margin-top: 22px;
+  margin-top: 20px;
   display: flex;
   flex-direction: column;
 }
@@ -162,6 +216,73 @@
   margin: 0;
   color: var(--sb-ui-ink, var(--foreground));
 }
+
+/* Multi-Device Compatibility Badges */
+.v2-device-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+}
+.v2-device-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 700 10px/1.2 ui-monospace, monospace;
+  letter-spacing: 0.04em;
+  border: 1px solid var(--border);
+  background: var(--sb-ui-soft, var(--surface-secondary));
+  color: var(--muted);
+}
+.v2-device-badge.is-native {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--foreground);
+}
+
+/* Interactive 5-Star Rating Row */
+.v2-rating-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.v2-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.v2-star-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 1px 2px;
+  font-size: 16px;
+  line-height: 1;
+  color: color-mix(in srgb, var(--muted) 45%, transparent);
+  cursor: pointer;
+  transition: transform 0.1s ease, color 0.12s ease;
+}
+.v2-star-btn:hover {
+  transform: scale(1.18);
+  color: #e6a825;
+}
+.v2-star-btn.is-filled {
+  color: #e6a825;
+}
+.v2-rating-meta {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.v2-rating-meta strong {
+  color: var(--foreground);
+  font-weight: 700;
+}
+
 .v2-library-card-details > p {
   font-size: 13.5px;
   line-height: 1.6;
@@ -315,11 +436,12 @@
   .v2-library-game { max-width: 530px; }
   .v2-shelf-heading { flex-wrap: wrap; }
   .v2-library-inner { padding-top: 28px; }
+  .v2-search-wrap { width: 100%; }
 }
 @media (max-width: 460px) {
   .v2-library-history { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .v2-library-intro h1 { font-size: 38px; letter-spacing: -0.03em; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .v2-library-game, .v2-cart-shell { transition: none; }
+  .v2-library-game, .v2-cart-shell, .v2-star-btn { transition: none; }
 }
