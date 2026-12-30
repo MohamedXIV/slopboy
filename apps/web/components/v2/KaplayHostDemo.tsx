@@ -21,6 +21,7 @@ import { HostSession, type HostAudioTone, type InputName } from '@slopboy/runtim
 import { createSlopboySoundEngine, type HostSfxRequest, type SlopboySoundEngine } from '@slopboy/runtime/sound-bank';
 import { KaplayEngineAdapter, type KaplayDiagnostics } from '@slopboy/runtime/kaplay-adapter';
 import { browserSaveDriver } from '@slopboy/runtime/save-store';
+import { saveCapturedThumbnail } from './library-ratings';
 import './kaplay-host.css';
 
 // Exact immutable identifiers from the checked-in vetted example manifests.
@@ -253,6 +254,13 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
       palette: capturePalette,
       onDiagnostics: metric => {
         if (!live) return;
+        if (metric.framesDelivered === 25 && canvas.current) {
+          try {
+            saveCapturedThumbnail(activeCartridge.gameId, canvas.current.toDataURL('image/png'));
+          } catch {
+            // Ignore canvas capture errors
+          }
+        }
         if (metric.framesDelivered % 5 === 0) {
           setFrames(metric.framesDelivered);
           setDiagnostics(metric);
