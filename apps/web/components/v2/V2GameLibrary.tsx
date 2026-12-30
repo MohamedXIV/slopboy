@@ -30,6 +30,13 @@ type CatalogRow={id:string;title:string;genre:string;description:string|null};
 
 const KAPLAY_SHOWCASE_GAMES = [
   {
+    id: 'pocket-pulse',
+    gameId: 'f8a1c3d5-4e62-4b97-8c14-9e2a5f38b712',
+    title: 'Pocket Pulse',
+    genre: 'Pocket · 16 Colors',
+    description: 'Fast 128×128 16-color square-arena arcade action on Slopboy Pocket with Nova shockwaves, phase blink dashes, sweeping lasers, and combo orbs.',
+  },
+  {
     id: 'neon-drift',
     gameId: 'd5e2a4b8-9c13-4f76-a208-7b3e6d91c405',
     title: 'Neon Drift',
@@ -321,12 +328,12 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
             <SparklesIcon className="text-accent" />
             KAPLAY Engine Lab <span>{KAPLAY_SHOWCASE_GAMES.length} experimental showcases</span>
           </h2>
-          <span>Powered by KAPLAY + Hybrid Sound Bank</span>
+          <span>Play inside interactive 3D multi-gen handhelds</span>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{KAPLAY_SHOWCASE_GAMES.map((game,index)=>(
           <Card key={game.id} className="v2-kaplay-showcase-card">
             <Card.Content className="flex flex-row items-start gap-4 p-4">
-              <Link className="shrink-0" href={`/labs/kaplay-host?cartridge=${game.id}`} aria-label={`Play ${game.title} in KAPLAY Lab`}>
+              <Link className="shrink-0" href={`/labs/kaplay-host?cartridge=${game.id}`} aria-label={`Play ${game.title} on its 3D handheld`}>
                 <V2CartridgeArt id={game.gameId} title={game.title} emblem={makeCartridgeEmblem(game.title)} index={index + 4}/>
               </Link>
               <div className="v2-library-card-details flex-1">
@@ -337,7 +344,7 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
                 <p>{game.description}</p>
                 <div className="v2-library-actions mt-3">
                   <V2ActionLink className="v2-library-play" variant="primary" size="sm" href={`/labs/kaplay-host?cartridge=${game.id}`}>
-                    <span className="inline-flex items-center gap-1.5"><PlayIcon /> Play in KAPLAY Lab</span>
+                    <span className="inline-flex items-center gap-1.5"><PlayIcon /> Play on 3D Handheld</span>
                   </V2ActionLink>
                 </div>
               </div>
