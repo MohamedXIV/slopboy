@@ -167,16 +167,32 @@
 }
 .kh-stage.is-dragging .kh-3d-rig { transition: none; }
 
-/* Shared 3D Extruded Backplate & Specular Layer */
+/* Solid Stacked 2.5D Extrusion Slices, Backplate & Specular Layer */
+.kh-shell-slice {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--kh-shadow);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(0, 0, 0, 0.04) 45%,
+    rgba(0, 0, 0, 0.24) 100%
+  );
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  transform: translateZ(calc(var(--kh-layer, 1) * var(--kh-slice-step, 4px) * -1));
+  pointer-events: none;
+}
 .kh-shell-back {
   position: absolute;
   inset: 0;
   border-radius: inherit;
   background: var(--kh-shadow);
-  transform: translateZ(-16px);
+  background-image: linear-gradient(180deg, rgba(0, 0, 0, 0.12) 0%, rgba(0, 0, 0, 0.34) 100%);
+  transform: translateZ(calc(var(--kh-depth, 34px) * -1));
   box-shadow:
-    0 24px 48px rgba(0, 0, 0, 0.62),
-    inset 0 0 0 2px rgba(0, 0, 0, 0.28);
+    0 30px 60px rgba(0, 0, 0, 0.68),
+    inset 0 0 0 2px rgba(0, 0, 0, 0.32);
   pointer-events: none;
 }
 .kh-shell-specular {
@@ -195,6 +211,8 @@
 
 /* Base Handheld Chassis (Slopboy 1000 & Pocket) */
 .kh-hardware-body {
+  --kh-depth: 34px;
+  --kh-slice-step: 4px;
   position: relative;
   transform-style: preserve-3d;
   width: min(100%, 348px);
@@ -204,9 +222,9 @@
   border: 1.5px solid rgba(255, 255, 255, 0.42);
   padding: 18px 22px 20px;
   box-shadow:
-    0 10px 0 var(--kh-shadow),
-    0 12px 0 rgba(10, 20, 22, 0.55),
-    0 34px 56px rgba(0, 0, 0, 0.65),
+    0 14px 0 var(--kh-shadow),
+    0 16px 0 rgba(10, 20, 22, 0.55),
+    0 36px 60px rgba(0, 0, 0, 0.68),
     inset 0 2px 2px rgba(255, 255, 255, 0.65),
     inset 0 -3px 6px rgba(0, 0, 0, 0.18);
   transition: background 0.22s ease, box-shadow 0.22s ease, color 0.22s ease;
@@ -223,6 +241,8 @@
 
 /* GEN 02: Slopboy Pocket (Compact Square Palmtop) */
 .kh-pocket-body {
+  --kh-depth: 28px;
+  --kh-slice-step: 3.25px;
   width: min(100%, 308px);
   border-radius: 28px;
   padding: 15px 18px 16px;
@@ -232,6 +252,8 @@
 
 /* GEN 03: Slopboy 2000 Wide (Landscape Widescreen GBA-Style) */
 .kh-wide-body {
+  --kh-depth: 30px;
+  --kh-slice-step: 3.5px;
   width: min(100%, 640px);
   border-radius: 36px 36px 40px 40px;
   padding: 14px 20px 16px;
@@ -250,7 +272,7 @@
   display: inline-grid;
   place-items: center;
   width: 66px;
-  height: 16px;
+  height: 18px;
   border-radius: 10px 10px 4px 4px;
   background: var(--kh-shadow);
   color: var(--kh-ink);
@@ -258,6 +280,7 @@
   letter-spacing: 1px;
   border: 1px solid rgba(255, 255, 255, 0.28);
   box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.4), 0 2px 4px rgba(0, 0, 0, 0.35);
+  transform: translateZ(-8px);
 }
 .kh-wide-slot { margin: 0; flex: 0 1 200px; }
 .kh-wide-deck {
@@ -288,6 +311,8 @@
   color: var(--kh-ink);
 }
 .kh-fold-lid {
+  --kh-depth: 18px;
+  --kh-slice-step: 3.2px;
   position: relative;
   transform-style: preserve-3d;
   transform-origin: bottom center;
@@ -297,8 +322,8 @@
   border: 1.5px solid rgba(255, 255, 255, 0.42);
   padding: 14px 18px 14px;
   box-shadow:
-    0 6px 0 var(--kh-shadow),
-    0 20px 36px rgba(0, 0, 0, 0.5),
+    0 8px 0 var(--kh-shadow),
+    0 22px 40px rgba(0, 0, 0, 0.52),
     inset 0 2px 2px rgba(255, 255, 255, 0.6);
   transition: transform 0.2s ease, background 0.22s ease;
 }
@@ -322,18 +347,19 @@
   z-index: 4;
   display: flex;
   align-items: center;
-  height: 22px;
-  margin: -2px 10px;
-  border-radius: 11px;
+  height: 26px;
+  margin: -3px 10px;
+  border-radius: 13px;
+  transform: translateZ(-6px);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.35) 0%, var(--kh-shell) 35%, var(--kh-shadow) 82%, rgba(0, 0, 0, 0.35) 100%);
   box-shadow:
-    0 4px 10px rgba(0, 0, 0, 0.45),
+    0 6px 12px rgba(0, 0, 0, 0.48),
     inset 0 1px 1px rgba(255, 255, 255, 0.55);
 }
 .kh-hinge-cap {
-  width: 26px;
+  width: 28px;
   height: 100%;
-  border-radius: 10px;
+  border-radius: 12px;
   background: rgba(0, 0, 0, 0.14);
   border-inline: 1px solid rgba(0, 0, 0, 0.22);
 }
@@ -349,6 +375,8 @@
 }
 .kh-hinge-groove { width: 16px; height: 2px; border-radius: 1px; background: currentColor; opacity: 0.35; }
 .kh-fold-base {
+  --kh-depth: 26px;
+  --kh-slice-step: 3px;
   position: relative;
   transform-style: preserve-3d;
   background: var(--kh-shell);
@@ -356,9 +384,9 @@
   border: 1.5px solid rgba(255, 255, 255, 0.38);
   padding: 14px 24px 18px;
   box-shadow:
-    0 11px 0 var(--kh-shadow),
-    0 13px 0 rgba(10, 20, 22, 0.55),
-    0 32px 54px rgba(0, 0, 0, 0.65),
+    0 14px 0 var(--kh-shadow),
+    0 16px 0 rgba(10, 20, 22, 0.55),
+    0 34px 58px rgba(0, 0, 0, 0.68),
     inset 0 2px 2px rgba(255, 255, 255, 0.55);
 }
 .kh-fold-speaker-row { display: flex; justify-content: center; margin-bottom: 6px; position: relative; z-index: 1; }
@@ -370,7 +398,7 @@
   position: absolute;
   top: -12px;
   left: 50%;
-  transform: translateX(-50%) translateZ(-6px);
+  transform: translateX(-50%) translateZ(-14px);
   z-index: 0;
   padding: 4px 12px;
   border-radius: 8px 8px 0 0;
@@ -386,8 +414,8 @@
 }
 .kh-cartridge-entrant small { opacity: 0.8; }
 @keyframes khCartDrop {
-  0% { transform: translateX(-50%) translateY(-18px) translateZ(-6px); opacity: 0.2; }
-  100% { transform: translateX(-50%) translateY(0) translateZ(-6px); opacity: 0.95; }
+  0% { transform: translateX(-50%) translateY(-18px) translateZ(-14px); opacity: 0.2; }
+  100% { transform: translateX(-50%) translateY(0) translateZ(-14px); opacity: 0.95; }
 }
 .kh-cartridge-slot {
   position: relative;
@@ -456,6 +484,7 @@
 .kh-screen-bezel {
   position: relative;
   z-index: 1;
+  transform: translateZ(3px);
   background: linear-gradient(165deg, #324448 0%, #202f33 55%, #172326 100%);
   padding: 10px 12px;
   border-radius: 15px 15px 20px 15px;
@@ -532,7 +561,7 @@
   gap: 14px;
   margin: 20px 2px 18px;
 }
-.kh-dpad-well { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.kh-dpad-well { display: flex; flex-direction: column; align-items: center; gap: 6px; transform: translateZ(3px); }
 .kh-control-caption { font: 800 7.5px/1 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; letter-spacing: 1.1px; opacity: 0.55; }
 .kh-dpad {
   position: relative;
@@ -610,7 +639,7 @@
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.09);
   box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.2), 0 1px 0 rgba(255, 255, 255, 0.35);
-  transform: rotate(-16deg);
+  transform: rotate(-16deg) translateZ(3px);
 }
 .kh-facepad { display: flex; align-items: center; gap: 12px; }
 .kh-face-unit { display: flex; flex-direction: column; align-items: center; gap: 4px; }
@@ -672,6 +701,7 @@
 /* Game-only & Fullscreen Mode */
 .kh-stage.kh-game-mode { padding: 20px; min-height: 520px; cursor: default; }
 .kh-stage.kh-game-mode .kh-stage-hud,
+.kh-stage.kh-game-mode .kh-shell-slice,
 .kh-stage.kh-game-mode .kh-shell-back,
 .kh-stage.kh-game-mode .kh-shell-specular,
 .kh-stage.kh-game-mode .kh-cartridge-entrant,

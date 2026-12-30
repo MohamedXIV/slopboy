@@ -114,6 +114,9 @@ const ANGLE_PRESETS = [
   { id: 'profile', label: 'Profile', rx: -4, ry: 32 },
 ] as const;
 
+const SHELL_DEPTH_LAYERS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+const FOLD_LID_DEPTH_LAYERS = [1, 2, 3, 4, 5] as const;
+
 function getDefaultPaletteIdForDevice(deviceProfile: string): string {
   const hw = getV2HardwareProfile(deviceProfile) ?? V2_DEVICE_1000;
   const sc = getV2DeviceShowcase(hw.id);
@@ -440,6 +443,20 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
     );
   };
 
+  const renderShellDepth = (layers: readonly number[] = SHELL_DEPTH_LAYERS) => (
+    <>
+      {layers.map(layer => (
+        <div
+          key={layer}
+          className="kh-shell-slice"
+          style={{ '--kh-layer': layer } as CSSProperties}
+          aria-hidden="true"
+        />
+      ))}
+      <div className="kh-shell-back" aria-hidden="true" />
+    </>
+  );
+
   const deviceLabel = showcase?.name ?? 'Slopboy 1000';
   const generation = showcase?.generation ?? 'GEN 01';
   const shellBase = activeShell?.base ?? '#d9d1bc';
@@ -599,7 +616,7 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
                 <div className="kh-fold-console">
                   {/* Upper Hinged Clamshell Lid */}
                   <div className="kh-fold-lid">
-                    <div className="kh-shell-back" aria-hidden="true" />
+                    {renderShellDepth(FOLD_LID_DEPTH_LAYERS)}
                     <div className="kh-shell-specular" aria-hidden="true" />
                     <div className="kh-fold-lid-header">
                       <span className="kh-fold-bumper" aria-hidden="true" />
@@ -627,7 +644,7 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
 
                   {/* Lower Control Deck */}
                   <div className="kh-fold-base">
-                    <div className="kh-shell-back" aria-hidden="true" />
+                    {renderShellDepth()}
                     <div className="kh-shell-specular" aria-hidden="true" />
                     <div className="kh-fold-speaker-row">{speakerDots}</div>
                     <div className="kh-controls kh-controls-fold">
@@ -643,7 +660,7 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
                 </div>
               ) : hardware.family === 'wide-slab' ? (
                 <div className="kh-hardware-body kh-wide-body">
-                  <div className="kh-shell-back" aria-hidden="true" />
+                  {renderShellDepth()}
                   <div className="kh-shell-specular" aria-hidden="true" />
                   <div className="kh-shoulder-row" aria-hidden="true">
                     <span className="kh-shoulder-bumper">L</span>
@@ -687,7 +704,7 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
                 </div>
               ) : (
                 <div className={`kh-hardware-body${hardware.family === 'compact-slab' ? ' kh-pocket-body' : ''}`}>
-                  <div className="kh-shell-back" aria-hidden="true" />
+                  {renderShellDepth()}
                   <div className="kh-shell-specular" aria-hidden="true" />
                   <div key={`insert-${insertEpoch}`} className="kh-cartridge-entrant" aria-hidden="true">
                     <span>{activeCartridge.title.toUpperCase()}</span>
