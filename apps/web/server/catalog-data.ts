@@ -1,7 +1,7 @@
 import {neon} from '@neondatabase/serverless';
 import {isGameUuid} from '@slopboy/catalog';
 import {encodeCatalogCursor,type CatalogPage} from './catalog-contract';
-import {LIST_PUBLIC_GAMES_SQL,READ_VISIBLE_GAME_SQL} from './catalog-queries';
+import {LIST_PUBLIC_GAMES_SQL,LIST_USER_RATINGS_FOR_GAMES_SQL,READ_VISIBLE_GAME_SQL} from './catalog-queries';
 import {READ_SHARED_VISIBLE_GAME_SQL} from './game-sharing-queries';
 
 export interface CatalogGameMetadata{
@@ -32,7 +32,7 @@ export function catalogDatabaseConfigured():boolean{return catalogDatabase()!==n
 export class CatalogUnavailableError extends Error{
   constructor(){super('DATABASE_UNAVAILABLE');this.name='CatalogUnavailableError';}
 }
-function mapRow(row:CatalogRow):CatalogGameMetadata{
+function mapRow(row:CatalogRow,userRatings?:ReadonlyMap<string,number>):CatalogGameMetadata{
   if(typeof row.id!=='string'||!isGameUuid(row.id)||typeof row.title!=='string'||
     typeof row.genre!=='string'||typeof row.updated_at!=='string')
     throw new CatalogUnavailableError();
@@ -41,7 +41,7 @@ function mapRow(row:CatalogRow):CatalogGameMetadata{
     ?row.access_grant:null;
   const parsedAvg=Number(row.average_rating??0);
   const parsedRatingCount=Number(row.rating_count??0);
-  const parsedUserRating=row.user_rating===null||row.user_rating===undefined?null:Number(row.user_rating);
+  const rawUserRating=userRatings?.get(row.id)??(row.user_rating===null||row.user_rating===undefined?null:Number(row.user_rating));
   const parsedPlayCount=Number(row.play_count??0);
   const parsedPlaytime=Number(row.total_playtime_ms??0);
   return {id:row.id,title:row.title,tagline:nullable(row.tagline),
@@ -53,7 +53,7 @@ function mapRow(row:CatalogRow):CatalogGameMetadata{
     updatedAt:row.updated_at,
     averageRating:Number.isFinite(parsedAvg)?parsedAvg:0,
     ratingCount:Number.isFinite(parsedRatingCount)?parsedRatingCount:0,
-    userRating:parsedUserRating!==null&&Number.isInteger(parsedUserRating)&&parsedUserRating>=1&&parsedUserRating<=5?parsedUserRating:null,
+    userRating:rawUserRating!==null&&Number.isInteger(rawUserRating)&&rawUserRating>=1&&rawUserRating<=5?rawUserRating:null,
     playCount:Number.isFinite(parsedPlayCount)?parsedPlayCount:0,
     totalPlaytimeMs:Number.isFinite(parsedPlaytime)?parsedPlaytime:0,
     isOwner:row.is_owner===true,
@@ -64,10 +64,25 @@ export async function listPublicCatalog(page:CatalogPage,subjectId:string|null=n
   const db=catalogDatabase();if(!db)throw new CatalogUnavailableError();
   // The extra row establishes whether there really is a further page.
   const rows=await db.query(LIST_PUBLIC_GAMES_SQL,[
-    page.cursor?.createdAt??null,page.cursor?.gameId??null,page.limit+1,subjectId,
+    page.cursor?.createdAt??null,page.cursor?.gameId??null,page.limit+1,
   ]);
   const visible=rows.slice(0,page.limit);
-  const games=visible.map(row=>mapRow(row as CatalogRow));
+  let userRatings:Map<string,number>|undefined;
+  if(subjectId&&visible.length>0){
+    const gameIds=visible.map(r=>(r as CatalogRow).id).filter((id):id is string=>typeof id==='string'&&isGameUuid(id));
+    if(gameIds.length>0){
+      const ratingRows=await db.query(LIST_USER_RATINGS_FOR_GAMES_SQL,[subjectId,gameIds]);
+      userRatings=new Map();
+      for(const r of ratingRows){
+        const rec=r as CatalogRow;
+        const val=Number(rec.rating);
+        if(typeof rec.game_id==='string'&&Number.isInteger(val)&&val>=1&&val<=5){
+          userRatings.set(rec.game_id,val);
+        }
+      }
+    }
+  }
+  const games=visible.map(row=>mapRow(row as CatalogRow,userRatings));
   const last=visible[visible.length-1] as CatalogRow|undefined;
   const nextCursor=rows.length>page.limit&&last&&
     typeof last.cursor_created_at==='string'&&typeof last.id==='string'?
