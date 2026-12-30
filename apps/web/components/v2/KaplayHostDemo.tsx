@@ -22,6 +22,7 @@ import { createSlopboySoundEngine, type HostSfxRequest, type SlopboySoundEngine 
 import { KaplayEngineAdapter, type KaplayDiagnostics } from '@slopboy/runtime/kaplay-adapter';
 import { browserSaveDriver } from '@slopboy/runtime/save-store';
 import { saveCapturedThumbnail } from './library-ratings';
+import { trackBrowserLaunch, trackBrowserPlaytime } from './library-history';
 import './kaplay-host.css';
 
 // Exact immutable identifiers from the checked-in vetted example manifests.
@@ -245,6 +246,8 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
     const heldSet = held.current;
     if (!target) return;
     let live = true;
+    let lastTick = Date.now();
+    let playtimeTimer: number | null = null;
     lastFrame.current = null;
     fpsWindow.current = { time: 0, frames: 0 };
     const capturePalette = getV2DefaultPalette(hardware.id);
@@ -296,12 +299,28 @@ export default function KaplayHostDemo({ initialCartridge }: { initialCartridge?
         await host.init();
         if (!live) return;
         await host.start();
+        if (!live) return;
+        trackBrowserLaunch(activeCartridge.gameId);
+        lastTick = Date.now();
+        playtimeTimer = window.setInterval(() => {
+          const now = Date.now();
+          const elapsed = now - lastTick;
+          lastTick = now;
+          if (document.visibilityState === 'visible' && host.state === 'running') {
+            trackBrowserPlaytime(activeCartridge.gameId, elapsed);
+          }
+        }, 10_000);
       } catch (e) {
         if (live) setError(String(e));
       }
     })();
     return () => {
       live = false;
+      if (playtimeTimer !== null) window.clearInterval(playtimeTimer);
+      const elapsed = Date.now() - lastTick;
+      if (elapsed > 500 && document.visibilityState === 'visible') {
+        trackBrowserPlaytime(activeCartridge.gameId, elapsed);
+      }
       heldSet.clear();
       session.current = null;
       void host.dispose();

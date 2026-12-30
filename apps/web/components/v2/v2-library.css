@@ -152,6 +152,17 @@
   margin-left: 10px;
   letter-spacing: 0.06em;
 }
+.v2-sort-badge {
+  font-style: normal;
+  font: 700 10px/1.2 ui-monospace, monospace;
+  letter-spacing: 0.05em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--foreground);
+  margin-left: 6px;
+}
 .v2-shelf-heading > span {
   font-size: 12px;
   color: var(--muted);
@@ -242,7 +253,7 @@
   color: var(--foreground);
 }
 
-/* Interactive 5-Star Rating Row */
+/* Interactive 5-Star Rating Row (DB-backed) */
 .v2-rating-row {
   display: flex;
   flex-wrap: wrap;
@@ -266,9 +277,13 @@
   cursor: pointer;
   transition: transform 0.1s ease, color 0.12s ease;
 }
-.v2-star-btn:hover {
+.v2-star-btn:hover:not(:disabled) {
   transform: scale(1.18);
   color: #e6a825;
+}
+.v2-star-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 .v2-star-btn.is-filled {
   color: #e6a825;
@@ -281,6 +296,15 @@
 .v2-rating-meta strong {
   color: var(--foreground);
   font-weight: 700;
+}
+.v2-showcase-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font: 600 11.5px/1.3 ui-monospace, monospace;
+  color: var(--muted);
 }
 
 .v2-library-card-details > p {

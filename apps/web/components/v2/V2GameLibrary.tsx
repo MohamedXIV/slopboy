@@ -1,6 +1,6 @@
 'use client';
 
-import {useEffect,useMemo,useState,useSyncExternalStore} from 'react';
+import {useEffect,useMemo,useState} from 'react';
 import Link from 'next/link';
 import {Alert,Button,Card,Chip,Input,Spinner,TextField} from '@heroui/react';
 import {listOfflineGames,type InstalledGame} from './offline-install';
@@ -18,17 +18,12 @@ import {
   DEVICE_CATALOG,
   getDeviceMeta,
   getPrimaryDeviceColorCount,
+  getPrimaryDevicePixels,
   getSupportedDevices,
   normalizeDeviceId,
   type DeviceId,
 } from './library-devices';
-import {
-  getGameRatingSummary,
-  getServerRatingsSnapshot,
-  readUserRatingsSnapshot,
-  setUserGameRating,
-  subscribeRatings,
-} from './library-ratings';
+import {clearGameRating,submitGameRating} from './library-ratings';
 import {
   CartridgeIcon,
   GamepadIcon,
@@ -56,7 +51,13 @@ type PublicGame = {
   playable: boolean;
   primaryDevice: DeviceId;
   supportedDevices: readonly DeviceId[];
+  createdAt: string | null;
   updatedAt: string | null;
+  averageRating: number;
+  ratingCount: number;
+  userRating: number | null;
+  playCount: number;
+  totalPlaytimeMs: number;
 };
 
 type CatalogRow = {
@@ -65,7 +66,13 @@ type CatalogRow = {
   genre: string;
   description: string | null;
   deviceProfile?: string | null;
+  createdAt?: string | null;
   updatedAt?: string | null;
+  averageRating?: number;
+  ratingCount?: number;
+  userRating?: number | null;
+  playCount?: number;
+  totalPlaytimeMs?: number;
 };
 
 interface ShowcaseGame {
@@ -81,14 +88,14 @@ interface ShowcaseGame {
 
 const KAPLAY_SHOWCASE_GAMES: readonly ShowcaseGame[] = [
   {
-    id: 'pocket-pulse',
-    gameId: 'f8a1c3d5-4e62-4b97-8c14-9e2a5f38b712',
-    title: 'Pocket Pulse',
-    genre: 'Arcade',
-    description: 'Fast 128×128 16-color square-arena arcade action on Slopboy Pocket with Nova shockwaves, phase blink dashes, sweeping lasers, and combo orbs.',
-    primaryDevice: 'slopboy-pocket',
-    supportedDevices: getSupportedDevices('slopboy-pocket'),
-    releaseOrder: 7,
+    id: 'prism-realm',
+    gameId: 'e6f9b3c4-7a28-4d51-b936-8d4c2a70e507',
+    title: 'Prism Realm',
+    genre: 'Adventure',
+    description: 'Lush 256×192 32-color crystal-kingdom action-adventure on Slopboy Fold SP spanning 3 vibrant zones, directional crystal slashes, and the Sanctum Guardian.',
+    primaryDevice: 'slopboy-fold',
+    supportedDevices: getSupportedDevices('slopboy-fold'),
+    releaseOrder: 6,
   },
   {
     id: 'neon-drift',
@@ -98,17 +105,17 @@ const KAPLAY_SHOWCASE_GAMES: readonly ShowcaseGame[] = [
     description: 'High-speed 240×160 widescreen starfighter shooter on Slopboy 2000 Wide with spread plasma, phase dash, boss dreadnoughts, and live 16-color palettes.',
     primaryDevice: 'slopboy-wide',
     supportedDevices: getSupportedDevices('slopboy-wide'),
-    releaseOrder: 6,
+    releaseOrder: 5,
   },
   {
-    id: 'prism-realm',
-    gameId: 'e6f9b3c4-7a28-4d51-b936-8d4c2a70e507',
-    title: 'Prism Realm',
-    genre: 'Adventure',
-    description: 'Lush 256×192 32-color crystal-kingdom action-adventure on Slopboy Fold SP spanning 3 vibrant zones, directional crystal slashes, and the Sanctum Guardian.',
-    primaryDevice: 'slopboy-fold',
-    supportedDevices: getSupportedDevices('slopboy-fold'),
-    releaseOrder: 5,
+    id: 'pocket-pulse',
+    gameId: 'f8a1c3d5-4e62-4b97-8c14-9e2a5f38b712',
+    title: 'Pocket Pulse',
+    genre: 'Arcade',
+    description: 'Fast 128×128 16-color square-arena arcade action on Slopboy Pocket with Nova shockwaves, phase blink dashes, sweeping lasers, and combo orbs.',
+    primaryDevice: 'slopboy-pocket',
+    supportedDevices: getSupportedDevices('slopboy-pocket'),
+    releaseOrder: 7,
   },
   {
     id: 'crypt-blade',
@@ -138,7 +145,7 @@ const KAPLAY_SHOWCASE_GAMES: readonly ShowcaseGame[] = [
     description: 'Classic KAPLAY sandbox showcase: collect gems on Slopboy 1000 with persistent high scores.',
     primaryDevice: 'slopboy-1000',
     supportedDevices: getSupportedDevices('slopboy-1000'),
-    releaseOrder: 2,
+    releaseOrder: 1,
   },
   {
     id: 'star-hopper',
@@ -148,7 +155,7 @@ const KAPLAY_SHOWCASE_GAMES: readonly ShowcaseGame[] = [
     description: 'Weave through drifting meteors and collect star beacons with boost and vertical hop maneuvers.',
     primaryDevice: 'slopboy-1000',
     supportedDevices: getSupportedDevices('slopboy-1000'),
-    releaseOrder: 1,
+    releaseOrder: 2,
   },
 ] as const;
 
@@ -157,10 +164,16 @@ const SORT_OPTIONS: ReadonlyArray<{ readonly value: SortOption; readonly label: 
   { value: 'rating', label: 'Highest Rated' },
   { value: 'most-played', label: 'Most Played' },
   { value: 'newest', label: 'Newest' },
-  { value: 'colors-desc', label: 'Most Colors (32C → 4C)' },
+  { value: 'colors-desc', label: 'Hardware Tier (32C → 4C)' },
   { value: 'title-asc', label: 'Title (A → Z)' },
   { value: 'title-desc', label: 'Title (Z → A)' },
 ];
+
+function parseTimestamp(iso: string | null | undefined): number {
+  if (!iso) return 0;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
+}
 
 export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled:boolean}){
   const [games,setGames]=useState<PublicGame[]>([]),[offline,setOffline]=useState<InstalledGame[]>([]);
@@ -173,18 +186,13 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
   const [snapshots,setSnapshots]=useState<Record<string,LocalSnapshot[]>>({});
   const [openSaves,setOpenSaves]=useState<string|null>(null);
   const [pending,setPending]=useState<string|null>(null);
+  const [ratingPendingId,setRatingPendingId]=useState<string|null>(null);
   const [notice,setNotice]=useState('');
   const [selectedDevice,setSelectedDevice]=useState<'all'|DeviceId>('all');
   const [selectedGenre,setSelectedGenre]=useState<string>('All');
   const [sortBy,setSortBy]=useState<SortOption>('featured');
   const [searchQuery,setSearchQuery]=useState('');
   const {theme}=useV2Theme();
-
-  const userRatings = useSyncExternalStore(
-    subscribeRatings,
-    readUserRatingsSnapshot,
-    getServerRatingsSnapshot,
-  );
 
   async function loadCatalog(next?:string){
     try{
@@ -202,7 +210,13 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
           playable,
           primaryDevice,
           supportedDevices: getSupportedDevices(primaryDevice),
+          createdAt: item.createdAt ?? null,
           updatedAt: item.updatedAt ?? null,
+          averageRating: typeof item.averageRating === 'number' && Number.isFinite(item.averageRating) ? item.averageRating : 0,
+          ratingCount: typeof item.ratingCount === 'number' && Number.isFinite(item.ratingCount) ? item.ratingCount : 0,
+          userRating: typeof item.userRating === 'number' && Number.isInteger(item.userRating) ? item.userRating : null,
+          playCount: typeof item.playCount === 'number' && Number.isFinite(item.playCount) ? item.playCount : 0,
+          totalPlaytimeMs: typeof item.totalPlaytimeMs === 'number' && Number.isFinite(item.totalPlaytimeMs) ? item.totalPlaytimeMs : 0,
         };
       }));
       setGames(previous=>next?[...previous,...results]:results);setCursor(data.nextCursor);setCatalogState('');
@@ -260,26 +274,34 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
       if(sortBy==='title-asc')return a.title.localeCompare(b.title);
       if(sortBy==='title-desc')return b.title.localeCompare(a.title);
       if(sortBy==='rating'){
-        const ra=getGameRatingSummary(a.gameId,userRatings);
-        const rb=getGameRatingSummary(b.gameId,userRatings);
-        return rb.average-ra.average || rb.count-ra.count || a.title.localeCompare(b.title);
+        const hasA = a.ratingCount > 0 ? 1 : 0;
+        const hasB = b.ratingCount > 0 ? 1 : 0;
+        return hasB - hasA || b.averageRating - a.averageRating || b.ratingCount - a.ratingCount || a.title.localeCompare(b.title);
       }
       if(sortBy==='most-played'){
         const ha=history[a.gameId];
         const hb=history[b.gameId];
-        return (hb?.activeMs??0)-(ha?.activeMs??0) || (hb?.launches??0)-(ha?.launches??0) || a.title.localeCompare(b.title);
+        const playsA = a.playCount + (ha?.launches ?? 0);
+        const playsB = b.playCount + (hb?.launches ?? 0);
+        const timeA = a.totalPlaytimeMs + (ha?.activeMs ?? 0);
+        const timeB = b.totalPlaytimeMs + (hb?.activeMs ?? 0);
+        return playsB - playsA || timeB - timeA || a.title.localeCompare(b.title);
       }
       if(sortBy==='newest'){
-        const ta=a.updatedAt?Date.parse(a.updatedAt):0;
-        const tb=b.updatedAt?Date.parse(b.updatedAt):0;
-        return tb-ta || a.title.localeCompare(b.title);
+        const ta = Math.max(parseTimestamp(a.updatedAt), parseTimestamp(a.createdAt));
+        const tb = Math.max(parseTimestamp(b.updatedAt), parseTimestamp(b.createdAt));
+        return tb - ta || b.gameId.localeCompare(a.gameId);
       }
       if(sortBy==='colors-desc'){
-        return getPrimaryDeviceColorCount(b.primaryDevice)-getPrimaryDeviceColorCount(a.primaryDevice) || a.title.localeCompare(b.title);
+        return (
+          getPrimaryDeviceColorCount(b.primaryDevice) - getPrimaryDeviceColorCount(a.primaryDevice) ||
+          getPrimaryDevicePixels(b.primaryDevice) - getPrimaryDevicePixels(a.primaryDevice) ||
+          a.title.localeCompare(b.title)
+        );
       }
       return 0;
     });
-  },[games,selectedDevice,selectedGenre,searchQuery,sortBy,userRatings,history]);
+  },[games,selectedDevice,selectedGenre,searchQuery,sortBy,history]);
 
   const filteredShowcases=useMemo(()=>{
     const q=searchQuery.trim().toLowerCase();
@@ -294,32 +316,76 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
       if(sortBy==='title-asc')return a.title.localeCompare(b.title);
       if(sortBy==='title-desc')return b.title.localeCompare(a.title);
       if(sortBy==='rating'){
-        const ra=getGameRatingSummary(a.gameId,userRatings);
-        const rb=getGameRatingSummary(b.gameId,userRatings);
-        return rb.average-ra.average || rb.count-ra.count || a.title.localeCompare(b.title);
+        const ha=history[a.gameId];
+        const hb=history[b.gameId];
+        return (
+          (hb?.launches ?? 0) - (ha?.launches ?? 0) ||
+          getPrimaryDeviceColorCount(b.primaryDevice) - getPrimaryDeviceColorCount(a.primaryDevice) ||
+          a.title.localeCompare(b.title)
+        );
       }
       if(sortBy==='most-played'){
         const ha=history[a.gameId];
         const hb=history[b.gameId];
-        return (hb?.activeMs??0)-(ha?.activeMs??0) || (hb?.launches??0)-(ha?.launches??0) || a.title.localeCompare(b.title);
+        return (hb?.launches ?? 0) - (ha?.launches ?? 0) || (hb?.activeMs ?? 0) - (ha?.activeMs ?? 0) || a.title.localeCompare(b.title);
       }
       if(sortBy==='newest'){
-        return b.releaseOrder-a.releaseOrder;
+        return b.releaseOrder - a.releaseOrder;
       }
       if(sortBy==='colors-desc'){
-        return getPrimaryDeviceColorCount(b.primaryDevice)-getPrimaryDeviceColorCount(a.primaryDevice) || a.title.localeCompare(b.title);
+        return (
+          getPrimaryDeviceColorCount(b.primaryDevice) - getPrimaryDeviceColorCount(a.primaryDevice) ||
+          getPrimaryDevicePixels(b.primaryDevice) - getPrimaryDevicePixels(a.primaryDevice) ||
+          a.title.localeCompare(b.title)
+        );
       }
       return 0;
     });
-  },[selectedDevice,selectedGenre,searchQuery,sortBy,userRatings,history]);
+  },[selectedDevice,selectedGenre,searchQuery,sortBy,history]);
 
   const hasActiveFilters = selectedDevice !== 'all' || selectedGenre !== 'All' || searchQuery.trim() !== '' || sortBy !== 'featured';
+  const activeSortLabel = SORT_OPTIONS.find(opt => opt.value === sortBy)?.label ?? 'Featured';
 
   function resetFilters() {
     setSelectedDevice('all');
     setSelectedGenre('All');
     setSortBy('featured');
     setSearchQuery('');
+  }
+
+  async function handleRateGame(game: PublicGame, star: number) {
+    if (ratingPendingId === game.gameId) return;
+    setRatingPendingId(game.gameId);
+    setNotice('');
+    const clearing = game.userRating === star;
+    const outcome = clearing
+      ? await clearGameRating(game.gameId)
+      : await submitGameRating(game.gameId, star);
+    setRatingPendingId(null);
+    if (!outcome.ok) {
+      setNotice(outcome.message);
+      return;
+    }
+    const { summary } = outcome;
+    setGames(prev =>
+      prev.map(item =>
+        item.gameId === game.gameId
+          ? {
+              ...item,
+              averageRating: summary.averageRating,
+              ratingCount: summary.ratingCount,
+              userRating: summary.userRating,
+              playCount: summary.playCount ?? item.playCount,
+              totalPlaytimeMs: summary.totalPlaytimeMs ?? item.totalPlaytimeMs,
+            }
+          : item,
+      ),
+    );
+    setNotice(
+      clearing
+        ? `Removed your rating for ${game.title}.`
+        : `Saved your ${star}★ rating for ${game.title}.`,
+    );
   }
 
   function renderDeviceBadges(primaryDevice: DeviceId, supportedDevices: readonly DeviceId[]) {
@@ -342,22 +408,27 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
     );
   }
 
-  function renderRatingRow(gameId: string, title: string) {
-    const summary = getGameRatingSummary(gameId, userRatings);
-    const activeStars = summary.userRating ?? Math.round(summary.average);
+  function renderRatingRow(game: PublicGame) {
+    const activeStars = game.userRating ?? (game.ratingCount > 0 ? Math.round(game.averageRating) : 0);
+    const busy = ratingPendingId === game.gameId;
     return (
-      <div className="v2-rating-row" aria-label={`Rating for ${title}`}>
-        <div className="v2-stars" role="group" aria-label={`Rate ${title} from 1 to 5 stars`}>
+      <div className="v2-rating-row" aria-label={`Rating for ${game.title}`}>
+        <div className="v2-stars" role="group" aria-label={`Rate ${game.title} from 1 to 5 stars`}>
           {[1, 2, 3, 4, 5].map(star => {
             const filled = star <= activeStars;
             return (
               <button
                 key={star}
                 type="button"
-                className={`v2-star-btn${filled ? ' is-filled' : ''}${summary.userRating === star ? ' is-selected' : ''}`}
-                aria-label={`Rate ${title} ${star} out of 5 stars`}
-                aria-pressed={summary.userRating === star}
-                onClick={() => setUserGameRating(gameId, star)}
+                disabled={busy}
+                className={`v2-star-btn${filled ? ' is-filled' : ''}${game.userRating === star ? ' is-selected' : ''}`}
+                aria-label={
+                  game.userRating === star
+                    ? `Clear your ${star}-star rating for ${game.title}`
+                    : `Rate ${game.title} ${star} out of 5 stars`
+                }
+                aria-pressed={game.userRating === star}
+                onClick={() => void handleRateGame(game, star)}
               >
                 ★
               </button>
@@ -365,13 +436,13 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
           })}
         </div>
         <span className="v2-rating-meta">
-          {summary.count > 0 ? (
+          {game.ratingCount > 0 ? (
             <>
-              <strong>{summary.average.toFixed(1)}</strong> ({summary.count})
-              {summary.userRating ? ` · You: ${summary.userRating}★` : ''}
+              <strong>{game.averageRating.toFixed(1)}</strong> ({game.ratingCount})
+              {game.userRating ? ` · You: ${game.userRating}★` : ''}
             </>
           ) : (
-            'Rate this game'
+            'No ratings yet'
           )}
         </span>
       </div>
@@ -518,6 +589,7 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
           <h2 id="shelf-heading" className="inline-flex items-center gap-2">
             <GamepadIcon className="text-accent" />
             Available cartridges <span>{filteredGames.length} {filteredGames.length===1?'game':'games'}</span>
+            {sortBy !== 'featured' && <em className="v2-sort-badge">Sorted: {activeSortLabel}</em>}
           </h2>
           <span>Click any cartridge to insert &amp; play</span>
         </div>
@@ -554,12 +626,12 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
                 <Chip variant="secondary">{game.genre}</Chip>
               </div>
               {renderDeviceBadges(game.primaryDevice, game.supportedDevices)}
-              {renderRatingRow(game.gameId, game.title)}
+              {renderRatingRow(game)}
               <p>{game.description}</p>
               <div className="v2-library-history">
-                <div><span>Played</span><strong>{active?formatActiveTime(record.activeMs):'Not yet'}</strong></div>
+                <div><span>Global plays</span><strong>{game.playCount > 0 ? game.playCount.toLocaleString() : '0'}</strong></div>
+                <div><span>Your play</span><strong>{active?formatActiveTime(record.activeMs):'Not yet'}</strong></div>
                 <div><span>Last played</span><strong>{active&&record.lastPlayedAt?new Date(record.lastPlayedAt).toLocaleDateString():'Never'}</strong></div>
-                <div><span>Progress</span><strong>In-game saves</strong></div>
               </div>
               <div className="v2-library-actions">
                 {game.playable?<>
@@ -605,6 +677,7 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
           <h2 id="kaplay-lab-heading" className="inline-flex items-center gap-2">
             <SparklesIcon className="text-accent" />
             KAPLAY Engine Lab <span>{filteredShowcases.length} / {KAPLAY_SHOWCASE_GAMES.length} showcases</span>
+            {sortBy !== 'featured' && <em className="v2-sort-badge">Sorted: {activeSortLabel}</em>}
           </h2>
           <span>Play inside interactive 3D multi-gen handhelds</span>
         </div>
@@ -618,6 +691,8 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{filteredShowcases.map((game,index)=>{
             const primaryMeta = getDeviceMeta(game.primaryDevice);
+            const record = history[game.gameId];
+            const launches = record?.launches ?? 0;
             return (
               <Card key={game.id} className="v2-kaplay-showcase-card">
                 <Card.Content className="flex flex-col sm:flex-row items-start gap-4 p-4">
@@ -636,7 +711,15 @@ export default function V2GameLibrary({cloudBackupsEnabled}:{cloudBackupsEnabled
                       <Chip variant="secondary" color="accent">{game.genre}</Chip>
                     </div>
                     {renderDeviceBadges(game.primaryDevice, game.supportedDevices)}
-                    {renderRatingRow(game.gameId, game.title)}
+                    <div className="v2-showcase-meta">
+                      <span>{primaryMeta.resolution} · {primaryMeta.colors}C</span>
+                      <span>·</span>
+                      <span>
+                        {launches > 0
+                          ? `Played ${launches}× (${formatActiveTime(record?.activeMs ?? 0)})`
+                          : 'Lab showcase'}
+                      </span>
+                    </div>
                     <p>{game.description}</p>
                     <div className="v2-library-actions mt-3">
                       <V2ActionLink className="v2-library-play" variant="primary" size="sm" href={`/labs/kaplay-host?cartridge=${game.id}`}>

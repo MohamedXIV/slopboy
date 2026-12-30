@@ -9,7 +9,10 @@ export interface CatalogGameMetadata{
   readonly description:string|null;readonly genre:string;
   readonly visibility:string;readonly status:string;readonly revisionId:string|null;
   readonly engineId:string|null;readonly engineVersion:string|null;
-  readonly deviceProfile:string|null;readonly revisionStatus:string|null;readonly updatedAt:string;
+  readonly deviceProfile:string|null;readonly revisionStatus:string|null;
+  readonly createdAt:string;readonly updatedAt:string;
+  readonly averageRating:number;readonly ratingCount:number;readonly userRating:number|null;
+  readonly playCount:number;readonly totalPlaytimeMs:number;
   readonly isOwner:boolean;
   readonly ownerKind:'platform'|'user';
   readonly accessGrant?:'friend'|'tester'|'collaborator'|null;
@@ -36,20 +39,32 @@ function mapRow(row:CatalogRow):CatalogGameMetadata{
   const nullable=(value:unknown):string|null=>typeof value==='string'?value:null;
   const grant=row.access_grant==='friend'||row.access_grant==='tester'||row.access_grant==='collaborator'
     ?row.access_grant:null;
+  const parsedAvg=Number(row.average_rating??0);
+  const parsedRatingCount=Number(row.rating_count??0);
+  const parsedUserRating=row.user_rating===null||row.user_rating===undefined?null:Number(row.user_rating);
+  const parsedPlayCount=Number(row.play_count??0);
+  const parsedPlaytime=Number(row.total_playtime_ms??0);
   return {id:row.id,title:row.title,tagline:nullable(row.tagline),
     description:nullable(row.description),genre:row.genre,
     visibility:String(row.visibility),status:String(row.status),
     revisionId:nullable(row.revision_id),engineId:nullable(row.engine_id),
     engineVersion:nullable(row.engine_version),deviceProfile:nullable(row.device_profile),revisionStatus:nullable(row.revision_status),
-    updatedAt:row.updated_at,isOwner:row.is_owner===true,
+    createdAt:typeof row.cursor_created_at==='string'?row.cursor_created_at:row.updated_at,
+    updatedAt:row.updated_at,
+    averageRating:Number.isFinite(parsedAvg)?parsedAvg:0,
+    ratingCount:Number.isFinite(parsedRatingCount)?parsedRatingCount:0,
+    userRating:parsedUserRating!==null&&Number.isInteger(parsedUserRating)&&parsedUserRating>=1&&parsedUserRating<=5?parsedUserRating:null,
+    playCount:Number.isFinite(parsedPlayCount)?parsedPlayCount:0,
+    totalPlaytimeMs:Number.isFinite(parsedPlaytime)?parsedPlaytime:0,
+    isOwner:row.is_owner===true,
     ownerKind:row.owner_kind==='platform'?'platform':'user',
     accessGrant:grant};
 }
-export async function listPublicCatalog(page:CatalogPage){
+export async function listPublicCatalog(page:CatalogPage,subjectId:string|null=null){
   const db=catalogDatabase();if(!db)throw new CatalogUnavailableError();
   // The extra row establishes whether there really is a further page.
   const rows=await db.query(LIST_PUBLIC_GAMES_SQL,[
-    page.cursor?.createdAt??null,page.cursor?.gameId??null,page.limit+1,
+    page.cursor?.createdAt??null,page.cursor?.gameId??null,page.limit+1,subjectId,
   ]);
   const visible=rows.slice(0,page.limit);
   const games=visible.map(row=>mapRow(row as CatalogRow));
