@@ -10,7 +10,7 @@
  * - Host-mediated procedural audio bridge with strict bounds and rate-limiting (media-src stays 'none').
  * - Consecutive invalid-frame kill switch to stop malformed/spoofed frame floods.
  * - Host-mediated input forwarding (allowlisted UP, DOWN, LEFT, RIGHT, A, B, START, SELECT).
- * - Output frame quantization: 160x144 logical resolution and 4 indexed colors.
+ * - Output frame quantization: device-defined logical resolution and indexed colors.
  * - Separate visible source viewport to avoid double-compositing over the
  *   indexed-color host canvas while keeping compositor scheduling active.
  * - Explicit experimental status per ADR-004 until cross-browser isolation gate (#4/#33) is closed.
@@ -123,6 +123,8 @@ export interface KaplayAdapterOptions {
   readonly maxInvalidFrames?: number;
   /** Maximum bridge messages per 1-second window before fail-closed termination. */
   readonly maxMessagesPerSecond?: number;
+  /** Optional indexed RGB palette (#rrggbb) for multi-color devices (> 4 shades). */
+  readonly palette?: readonly string[];
 }
 
 export class KaplayEngineAdapter implements EngineAdapter {
@@ -210,8 +212,10 @@ export class KaplayEngineAdapter implements EngineAdapter {
     // Keep the vetted WebGL source genuinely visible for compositor scheduling.
     // The host places it in a separate diagnostic viewport, never over the
     // indexed-color canvas (which caused a double-image/ghosting artifact).
-    iframe.style.width = '160px';
-    iframe.style.height = '144px';
+    const displayWidth = this._host?.display.width ?? 160;
+    const displayHeight = this._host?.display.height ?? 144;
+    iframe.style.width = `${displayWidth}px`;
+    iframe.style.height = `${displayHeight}px`;
     iframe.style.border = 'none';
     iframe.style.display = 'block';
     iframe.style.pointerEvents = 'none';
@@ -408,6 +412,12 @@ export class KaplayEngineAdapter implements EngineAdapter {
       return;
     }
     this._booted = true;
+    const { width, height, indexedColors } = this._host.display;
+    const palettePayload =
+      this._options.palette && this._options.palette.length === indexedColors
+        ? { palette: [...this._options.palette] }
+        : {};
+    const displayPayload = { width, height, indexedColors };
     // Load initial save from host bridge and pass to start message
     this._host.save
       .load()
@@ -415,12 +425,18 @@ export class KaplayEngineAdapter implements EngineAdapter {
         if (this._terminated) return;
         this.postToIframe('start', {
           save: initialSave,
+          display: displayPayload,
+          ...palettePayload,
         });
       })
       .catch(err => {
         if (this._terminated) return;
         this._host?.diagnostics.reportError(err);
-        this.postToIframe('start', { save: null });
+        this.postToIframe('start', {
+          save: null,
+          display: displayPayload,
+          ...palettePayload,
+        });
       });
   }
 

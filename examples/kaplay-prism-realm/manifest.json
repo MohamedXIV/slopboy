@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "gameId": "e6f9b3c4-7a28-4d51-b936-8d4c2a70e507",
+  "revisionId": "b9d4e7a1-5f82-4c63-8a19-7e3b9c24f808",
+  "title": "Prism Realm",
+  "deviceProfile": "slopboy-fold",
+  "engine": {
+    "id": "kaplay",
+    "version": "3001.0.19",
+    "adapterProtocol": 1
+  },
+  "entrypoint": "src/game.ts",
+  "assets": [],
+  "controls": ["UP", "DOWN", "LEFT", "RIGHT", "A", "B", "START", "SELECT"]
+}
