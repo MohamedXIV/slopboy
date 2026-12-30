@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "gameId": "f8a1c3d5-4e62-4b97-8c14-9e2a5f38b712",
+  "revisionId": "c1e4a8b2-7d39-4f56-9a21-8b4c6e30d914",
+  "title": "Pocket Pulse",
+  "deviceProfile": "slopboy-pocket",
+  "engine": {
+    "id": "kaplay",
+    "version": "3001.0.19",
+    "adapterProtocol": 1
+  },
+  "entrypoint": "src/game.ts",
+  "assets": [],
+  "controls": ["UP", "DOWN", "LEFT", "RIGHT", "A", "B", "START", "SELECT"]
+}

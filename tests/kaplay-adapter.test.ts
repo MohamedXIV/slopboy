@@ -145,8 +145,17 @@ test('Crypt Blade and Sky Climber showcase KAPLAY cartridges validate, use Sound
   }
 });
 
-test('Neon Drift (Wide 16-color) and Prism Realm (Fold SP 32-color) validate against next-gen hardware profiles', async () => {
+test('Pocket Pulse (Pocket 16-color), Neon Drift (Wide 16-color), and Prism Realm (Fold SP 32-color) validate against next-gen hardware profiles', async () => {
   const nextGenShowcases = [
+    {
+      dir: 'examples/kaplay-pocket-pulse',
+      title: 'Pocket Pulse',
+      deviceId: 'slopboy-pocket',
+      width: 128,
+      height: 128,
+      colors: 16,
+      expectedSfx: ['gem', 'dash', 'powerup', 'explosion'],
+    },
     {
       dir: 'examples/kaplay-neon-drift',
       title: 'Neon Drift',
