@@ -7,6 +7,7 @@ export interface DeviceBadgeMeta {
   readonly generation: string;
   readonly colors: number;
   readonly resolution: string;
+  readonly pixels: number;
 }
 
 export const DEVICE_CATALOG: readonly DeviceBadgeMeta[] = [
@@ -17,6 +18,7 @@ export const DEVICE_CATALOG: readonly DeviceBadgeMeta[] = [
     generation: 'GEN 01',
     colors: 4,
     resolution: '160×144',
+    pixels: 160 * 144,
   },
   {
     id: 'slopboy-pocket',
@@ -25,6 +27,7 @@ export const DEVICE_CATALOG: readonly DeviceBadgeMeta[] = [
     generation: 'GEN 02',
     colors: 16,
     resolution: '128×128',
+    pixels: 128 * 128,
   },
   {
     id: 'slopboy-wide',
@@ -33,6 +36,7 @@ export const DEVICE_CATALOG: readonly DeviceBadgeMeta[] = [
     generation: 'GEN 03',
     colors: 16,
     resolution: '240×160',
+    pixels: 240 * 160,
   },
   {
     id: 'slopboy-fold',
@@ -41,6 +45,7 @@ export const DEVICE_CATALOG: readonly DeviceBadgeMeta[] = [
     generation: 'GEN 04',
     colors: 32,
     resolution: '256×192',
+    pixels: 256 * 192,
   },
 ] as const;
 
@@ -89,4 +94,8 @@ export function getSupportedDevices(
 
 export function getPrimaryDeviceColorCount(primaryDeviceProfile?: string | null): number {
   return getDeviceMeta(primaryDeviceProfile).colors;
+}
+
+export function getPrimaryDevicePixels(primaryDeviceProfile?: string | null): number {
+  return getDeviceMeta(primaryDeviceProfile).pixels;
 }

@@ -15,6 +15,22 @@ export const LIST_PUBLIC_GAMES_SQL=[
   "ORDER BY g.created_at DESC,g.id DESC LIMIT $3::int"
 ].join('\n');
 
+export const LIST_PUBLIC_GAME_STATS_SQL=[
+  "SELECT g.id::text AS game_id,",
+  "  COALESCE(rt.average_rating,0)::float8 AS average_rating,",
+  "  COALESCE(rt.rating_count,0)::int AS rating_count,",
+  "  ur.rating::int AS user_rating,",
+  "  COALESCE(ps.play_count,0)::bigint AS play_count,",
+  "  COALESCE(ps.total_playtime_ms,0)::bigint AS total_playtime_ms",
+  "FROM unnest(string_to_array($1::text,',')::uuid[]) AS g(id)",
+  "LEFT JOIN LATERAL (",
+  "  SELECT ROUND(AVG(gr.rating)::numeric,2)::float8 AS average_rating, COUNT(gr.id)::int AS rating_count",
+  "  FROM public.game_ratings gr WHERE gr.game_id=g.id",
+  ") rt ON TRUE",
+  "LEFT JOIN public.game_ratings ur ON ur.game_id=g.id AND $2::uuid IS NOT NULL AND ur.user_id=$2::uuid",
+  "LEFT JOIN public.game_play_stats ps ON ps.game_id=g.id"
+].join('\n');
+
 /** A verified owner may inspect its own *latest* draft revision metadata.
  * Guests/strangers see only the public, reviewed revision. No artifact
  * references, manifests or executable source leave this metadata query.
