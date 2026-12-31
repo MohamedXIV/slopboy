@@ -44,13 +44,19 @@ export default function V2AppShell({children}:{children:ReactNode}){
   const pathname=usePathname();
   const sharedHeroUI=pathname!=='/labs/design-system';
   const [theme,setTheme]=useState<V2Theme>('dark');
+  const [themeReady,setThemeReady]=useState(false);
   useEffect(()=>{
+    let innerFrame:number|null=null;
     const frame=requestAnimationFrame(()=>{
       try{
         if(window.localStorage.getItem(V2_THEME_STORAGE_KEY)==='light')setTheme('light');
       }catch{/* Preferences must never block a game. */}
+      innerFrame=requestAnimationFrame(()=>setThemeReady(true));
     });
-    return()=>cancelAnimationFrame(frame);
+    return()=>{
+      cancelAnimationFrame(frame);
+      if(innerFrame!==null)cancelAnimationFrame(innerFrame);
+    };
   },[]);
   const toggleTheme=useCallback(()=>{
     const next=theme==='dark'?'light':'dark';
@@ -58,12 +64,12 @@ export default function V2AppShell({children}:{children:ReactNode}){
     try{window.localStorage.setItem(V2_THEME_STORAGE_KEY,next);}catch{/* Optional guest preference. */}
   },[theme]);
   const state=useMemo(()=>({theme,toggleTheme}),[theme,toggleTheme]);
-  const onDevices=pathname==='/devices';
+  const onDevices=pathname==='/'||pathname==='/devices';
   const onLibrary=pathname==='/library'||pathname.startsWith('/play/')||pathname.startsWith('/games/');
   const onAccount=pathname==='/dashboard'||pathname.startsWith('/auth/')||pathname.startsWith('/manage/');
 
   return <ThemeContext.Provider value={state}>
-    <div className={`sb-v2-shell ${theme}${sharedHeroUI?' sb-heroui-live':''}`} data-v2-theme={theme} data-theme={theme}>
+    <div className={`sb-v2-shell ${theme}${sharedHeroUI?' sb-heroui-live':''}`} data-v2-theme={theme} data-theme={theme} data-theme-ready={themeReady?'true':undefined}>
       <Suspense fallback={null}>
         <V2NavigationProgress />
       </Suspense>

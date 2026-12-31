@@ -241,15 +241,23 @@ export default function V2GameLibrary({
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '');
   const { theme } = useV2Theme();
 
-  // Keep URL synchronized with active multi-filters, sort, and search query
+  // Keep URL synchronized with active multi-filters, sort, and search query without dropping unrelated params
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const params = new URLSearchParams();
+    const params = new URLSearchParams(window.location.search);
+    params.delete('device');
+    params.delete('engine');
+    params.delete('genre');
     if (selectedDevices.length > 0) params.set('devices', selectedDevices.join(','));
+    else params.delete('devices');
     if (selectedEngines.length > 0) params.set('engines', selectedEngines.join(','));
+    else params.delete('engines');
     if (selectedGenres.length > 0) params.set('genres', selectedGenres.join(','));
+    else params.delete('genres');
     if (sortBy !== 'featured') params.set('sort', sortBy);
+    else params.delete('sort');
     if (searchQuery.trim()) params.set('q', searchQuery.trim());
+    else params.delete('q');
     const nextSearch = params.toString();
     const target = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
     const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;

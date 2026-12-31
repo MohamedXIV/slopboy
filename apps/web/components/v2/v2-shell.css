@@ -8,6 +8,11 @@
   flex-direction: column;
 }
 .sb-v2-shell * { box-sizing: border-box; }
+/* Prevent dark-to-light CSS transition interpolation during initial theme hydration. */
+.sb-v2-shell:not([data-theme-ready="true"]) .button,
+.sb-v2-shell:not([data-theme-ready="true"]) .button * {
+  transition: none !important;
+}
 .sb-v2-main { flex: 1; min-width: 0; }
 html[data-sb-navigating="true"] .sb-v2-main {
   opacity: 0.72;

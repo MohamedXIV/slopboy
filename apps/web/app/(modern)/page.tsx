@@ -143,7 +143,7 @@ export default async function V2LabHome() {
               <V2ActionLink variant="secondary" href="/library?sort=most-played">
                 Top played <span aria-hidden="true">↗</span>
               </V2ActionLink>
-              <V2ActionLink variant="primary" href="/library">
+              <V2ActionLink variant="secondary" href="/library">
                 Browse the library <span aria-hidden="true">↗</span>
               </V2ActionLink>
             </div>
@@ -259,7 +259,7 @@ export default async function V2LabHome() {
             <V2ActionLink variant="secondary" size="sm" href="/devices">
               View devices locker <span aria-hidden="true">↗</span>
             </V2ActionLink>
-            <V2ActionLink variant="ghost" size="sm" href="/labs/kaplay">
+            <V2ActionLink variant="secondary" size="sm" href="/labs/kaplay">
               Engine lab <span aria-hidden="true">↗</span>
             </V2ActionLink>
           </div>
