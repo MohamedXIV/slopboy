@@ -46,16 +46,15 @@ export default function V2AppShell({children}:{children:ReactNode}){
   const [theme,setTheme]=useState<V2Theme>('dark');
   const [themeReady,setThemeReady]=useState(false);
   useEffect(()=>{
-    let innerFrame:number|null=null;
     const frame=requestAnimationFrame(()=>{
       try{
         if(window.localStorage.getItem(V2_THEME_STORAGE_KEY)==='light')setTheme('light');
       }catch{/* Preferences must never block a game. */}
-      innerFrame=requestAnimationFrame(()=>setThemeReady(true));
     });
+    const timer=window.setTimeout(()=>setThemeReady(true),300);
     return()=>{
       cancelAnimationFrame(frame);
-      if(innerFrame!==null)cancelAnimationFrame(innerFrame);
+      window.clearTimeout(timer);
     };
   },[]);
   const toggleTheme=useCallback(()=>{
