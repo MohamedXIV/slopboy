@@ -31,6 +31,7 @@ import { makeCartridgeAppearance } from './cartridge-cover';
 import V2CartridgeArt from './V2CartridgeArt';
 import { trackBrowserLaunch, trackBrowserPlaytime } from './library-history';
 import { saveCapturedThumbnail } from './library-ratings';
+import { getDeviceMeta } from './library-devices';
 import { BUNDLED_KAPLAY_GAMES, type BundledKaplayGame } from './bundled-kaplay-games';
 import './v2-player.css';
 
@@ -80,6 +81,8 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
     [game.primaryDevice],
   );
   const showcase = useMemo(() => getV2DeviceShowcase(hardware.id), [hardware.id]);
+  const deviceMeta = useMemo(() => getDeviceMeta(game.primaryDevice), [game.primaryDevice]);
+  const deviceName = showcase?.name ?? deviceMeta.name;
   const shells = useMemo(() => showcase?.shells ?? [], [showcase]);
   const palettes = useMemo(() => showcase?.palettes ?? [], [showcase]);
 
@@ -257,7 +260,7 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
           bootTimer = window.setTimeout(() => {
             if (live) setBootComplete(true);
           }, 320);
-        } else if (next === 'booting') {
+        } else if (next === 'initializing' || next === 'ready') {
           setStatus('booting');
         } else if (next === 'error') {
           setStatus('error');
@@ -404,10 +407,10 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
     const s = activeShell;
     const p = activePalette;
     return {
-      '--v2-shell': s?.body ?? '#e7e2c8',
-      '--v2-shell-edge': s?.edge ?? '#c6c0a2',
-      '--v2-bezel': s?.bezel ?? '#354947',
-      '--v2-shell-text': s?.text ?? '#293e39',
+      '--v2-shell': s?.base ?? '#e7e2c8',
+      '--v2-shell-edge': s?.shadow ?? '#c6c0a2',
+      '--v2-bezel': s?.ink ?? '#354947',
+      '--v2-shell-text': s?.ink ?? '#293e39',
       '--v2-accent': s?.accent ?? '#cf6756',
       '--v2-lcd-0': p?.colors[0] ?? '#d8eab0',
       '--v2-lcd-3': p?.colors[p.colors.length - 1] ?? '#1a3826',
@@ -430,7 +433,7 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
               aria-pressed={s.id === activeShell?.id}
               onClick={() => setShellId(s.id)}
             >
-              <span className="v2-swatch-chip" style={{ background: s.body, borderColor: s.edge }} />
+              <span className="v2-swatch-chip" style={{ background: s.base, borderColor: s.shadow }} />
               <span>{s.name}</span>
             </button>
           ))}
@@ -481,7 +484,7 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
         <div className="v2-session-id">
           <strong>{game.title}</strong>
           <span>
-            {game.genre} · {hardware.name} · KAPLAY
+            {game.genre} · {deviceName} · KAPLAY
           </span>
         </div>
         <div className="v2-player-actions">
@@ -516,7 +519,7 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
         <section className="v2-device-section" aria-label="Interactive virtual handheld">
           <div className="v2-topline">
             <div className="v2-topline-left">
-              <span className="v2-topline-tag">{hardware.name.toUpperCase()}</span>
+              <span className="v2-topline-tag">{deviceName.toUpperCase()}</span>
               <span>
                 {hardware.display.width}×{hardware.display.height} · {hardware.display.indexedColors} COLORS
               </span>
@@ -570,7 +573,7 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
               <div className="v2-shell-logo">
                 <div className="v2-logo-lockup">
                   <strong>
-                    SLOPBOY <em>{hardware.name.replace(/^Slopboy\s*/i, '')}</em>
+                    SLOPBOY <em>{deviceName.replace(/^Slopboy\s*/i, '')}</em>
                   </strong>
                   <span className="v2-model-sub">POCKET SYSTEM</span>
                 </div>
@@ -606,7 +609,7 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
                       }
                       aria-hidden="true"
                     >
-                      <strong>{hardware.name.toUpperCase()}</strong>
+                      <strong>{deviceName.toUpperCase()}</strong>
                       <span>{status === 'running' ? 'READY / GAME LOADED' : 'CHECKING CARTRIDGE'}</span>
                       <i />
                     </div>
@@ -614,7 +617,7 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
                 </div>
                 <div className="v2-screen-note">
                   <span className="v2-bezel-tick" aria-hidden="true" />
-                  <span>{hardware.name.toUpperCase()} · {hardware.display.indexedColors} COLORS</span>
+                  <span>{deviceName.toUpperCase()} · {hardware.display.indexedColors} COLORS</span>
                   <span className="v2-bezel-tick" aria-hidden="true" />
                 </div>
               </div>
