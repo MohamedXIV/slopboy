@@ -3,6 +3,7 @@
 import {useEffect,useState} from 'react';
 import {createPortal} from 'react-dom';
 import dynamic from 'next/dynamic';
+import type {Slopboy3DDeviceProfile} from './slopboy-3d-textures';
 import './v2-player-polish.css';
 
 const Slopboy3DStage = dynamic(() => import('./Slopboy3DStage'), {
@@ -32,13 +33,19 @@ function dispatchSelectKey(type: 'keydown' | 'keyup') {
 }
 
 /**
- * Enhances V2DevicePlayer without altering game runtime isolation:
+ * Enhances the canonical player without altering game runtime isolation:
  * - Adds a SELECT touch button alongside START in Game-only mode.
  * - Adds player-controlled Zoom controls in Fullscreen Console view.
  * - Adds optional 2.5D tilted perspective and true WebGL2 3D view toggles in the control bar
  *   (keeping Restart as the sole match for `.v2-controlbar button:last-child`).
  */
-export default function PlayerStageEnhancer() {
+export default function PlayerStageEnhancer({
+  deviceProfile,
+  gameTitle,
+}: {
+  deviceProfile?: Slopboy3DDeviceProfile;
+  gameTitle?: string;
+} = {}) {
   const [facepad, setFacepad] = useState<HTMLElement | null>(null);
   const [selectHeld, setSelectHeld] = useState(false);
   const [fsStage, setFsStage] = useState<HTMLElement | null>(null);
@@ -256,7 +263,11 @@ export default function PlayerStageEnhancer() {
           stageEl
         )}
 
-      {shellMode === '3d' && stageEl && createPortal(<Slopboy3DStage stageEl={stageEl} />, stageEl)}
+      {shellMode === '3d' && stageEl &&
+        createPortal(
+          <Slopboy3DStage stageEl={stageEl} deviceProfile={deviceProfile} gameTitle={gameTitle} />,
+          stageEl
+        )}
 
       {facepad &&
         createPortal(

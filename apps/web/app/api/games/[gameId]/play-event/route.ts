@@ -4,6 +4,7 @@ import { currentSubject } from '../../../../../lib/auth/server';
 import { sameOriginMutation } from '../../../../../lib/auth/auth-contract';
 import { readBoundedJson } from '../../../../../server/bounded-json';
 import { parsePlayEventInput } from '../../../../../server/community-contracts';
+import { revalidatePublicCatalog } from '../../../../../server/catalog-cache';
 import { recordGamePlayEvent } from '../../../../../server/game-sharing-queries';
 
 export const dynamic = 'force-dynamic';
@@ -50,6 +51,7 @@ export async function POST(
       parsed.durationMs,
     );
     if (!updated) return err('NOT_FOUND', 404);
+    revalidatePublicCatalog();
     return NextResponse.json({ stats: updated }, { headers });
   } catch {
     return err('DATABASE_UNAVAILABLE', 503);
