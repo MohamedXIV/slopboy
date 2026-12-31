@@ -2,7 +2,6 @@
 
 import {useEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
-import {useSearchParams} from 'next/navigation';
 import {Alert,Button,Card,Chip,Input,Spinner,TextField} from '@heroui/react';
 import {listOfflineGames,type InstalledGame} from './offline-install';
 import {listLocalSaveGameIds} from './local-save-discovery';
@@ -92,6 +91,14 @@ export interface InitialCatalogPayload {
   readonly etag: string;
 }
 
+export interface InitialLibraryFilters {
+  readonly devices?: readonly string[];
+  readonly engines?: readonly string[];
+  readonly genres?: readonly string[];
+  readonly sort?: string;
+  readonly q?: string;
+}
+
 type UnifiedLibraryGame = PublicGame | BundledKaplayGame;
 
 const SORT_OPTIONS: ReadonlyArray<{ readonly value: SortOption; readonly label: string }> = [
@@ -162,33 +169,15 @@ function parseTimestamp(iso: string | null | undefined): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
-function parseCsvParam(params: URLSearchParams, primaryKey: string, aliasKey?: string): string[] {
-  const rawValues: string[] = [];
-  for (const val of params.getAll(primaryKey)) rawValues.push(...val.split(','));
-  if (aliasKey) {
-    for (const val of params.getAll(aliasKey)) rawValues.push(...val.split(','));
-  }
-  const unique: string[] = [];
-  const seen = new Set<string>();
-  for (const item of rawValues) {
-    const trimmed = item.trim();
-    if (trimmed && !seen.has(trimmed)) {
-      seen.add(trimmed);
-      unique.push(trimmed);
-    }
-  }
-  return unique;
-}
-
 export default function V2GameLibrary({
   cloudBackupsEnabled,
   initialCatalog = null,
+  initialFilters,
 }: {
   cloudBackupsEnabled: boolean;
   initialCatalog?: InitialCatalogPayload | null;
+  initialFilters?: InitialLibraryFilters;
 }) {
-  const searchParams = useSearchParams();
-
   const initialGames = useMemo(() => {
     if (initialCatalog) {
       return initialCatalog.games.map(row => mapCatalogRowToPublicGame(row));
@@ -221,25 +210,21 @@ export default function V2GameLibrary({
   const [ratingPendingId, setRatingPendingId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
 
-  // Multi-select filter state initialized directly from real URL query parameters
+  // Multi-select filter state initialized directly from server-resolved URL query parameters
   const [selectedDevices, setSelectedDevices] = useState<DeviceId[]>(() =>
-    parseCsvParam(searchParams, 'devices', 'device').filter(
-      (d): d is DeviceId => VALID_DEVICES.has(d),
-    ),
+    (initialFilters?.devices ?? []).filter((d): d is DeviceId => VALID_DEVICES.has(d)),
   );
   const [selectedEngines, setSelectedEngines] = useState<EngineId[]>(() =>
-    parseCsvParam(searchParams, 'engines', 'engine').filter(
-      (e): e is EngineId => VALID_ENGINES.has(e),
-    ),
+    (initialFilters?.engines ?? []).filter((e): e is EngineId => VALID_ENGINES.has(e)),
   );
-  const [selectedGenres, setSelectedGenres] = useState<string[]>(() =>
-    parseCsvParam(searchParams, 'genres', 'genre'),
-  );
+  const [selectedGenres, setSelectedGenres] = useState<string[]>(() => [
+    ...(initialFilters?.genres ?? []),
+  ]);
   const [sortBy, setSortBy] = useState<SortOption>(() => {
-    const raw = searchParams.get('sort')?.trim() ?? '';
+    const raw = initialFilters?.sort?.trim() ?? '';
     return VALID_SORTS.has(raw) ? (raw as SortOption) : 'featured';
   });
-  const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '');
+  const [searchQuery, setSearchQuery] = useState(() => initialFilters?.q ?? '');
   const { theme } = useV2Theme();
 
   useEffect(() => {
