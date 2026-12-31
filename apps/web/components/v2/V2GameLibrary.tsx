@@ -198,6 +198,8 @@ export default function V2GameLibrary({
   }, [initialCatalog]);
 
   const [games, setGames] = useState<PublicGame[]>(initialGames);
+  const gamesRef = useRef<PublicGame[]>(initialGames);
+  gamesRef.current = games;
   const [offline, setOffline] = useState<InstalledGame[]>([]);
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [myGames, setMyGames] = useState<CatalogRow[] | null | undefined>(undefined);
@@ -277,6 +279,46 @@ export default function V2GameLibrary({
     }
   }, [initialCatalog]);
 
+  async function verifyPlayableStatus(currentGames: readonly PublicGame[]) {
+    if (currentGames.length === 0) return;
+    try {
+      // Single lightweight probe checks whether the online play view (published_playable_games) is available.
+      const probe = await fetch(
+        '/api/public-games/' + encodeURIComponent(currentGames[0].gameId),
+        { cache: 'no-store' },
+      );
+      if (probe.status >= 500) {
+        setGames(prev => prev.map(g => (g.playable ? { ...g, playable: false } : g)));
+        return;
+      }
+      if (probe.ok) return;
+      // If only the first game returned 404, verify each game individually.
+      const checks = await Promise.all(
+        currentGames.map(async item => {
+          try {
+            const res = await fetch('/api/public-games/' + encodeURIComponent(item.gameId), {
+              cache: 'no-store',
+            });
+            return [item.gameId, res.ok] as const;
+          } catch {
+            return [item.gameId, item.playable] as const;
+          }
+        }),
+      );
+      const map = new Map(checks);
+      setGames(prev =>
+        prev.map(g => {
+          const nextPlayable = map.get(g.gameId);
+          return nextPlayable === undefined || nextPlayable === g.playable
+            ? g
+            : { ...g, playable: nextPlayable };
+        }),
+      );
+    } catch {
+      // Offline / network unreachable: keep cached/SSR playable flags intact for installed games.
+    }
+  }
+
   async function loadCatalog(next?: string) {
     try {
       const reqHeaders: Record<string, string> = {};
@@ -289,6 +331,7 @@ export default function V2GameLibrary({
       );
       if (response.status === 304) {
         setCatalogState('');
+        void verifyPlayableStatus(gamesRef.current);
         return;
       }
       if (!response.ok) throw Error();
@@ -305,8 +348,9 @@ export default function V2GameLibrary({
       });
       setCursor(data.nextCursor);
       setCatalogState('');
+      void verifyPlayableStatus(results);
     } catch {
-      if (games.length === 0) {
+      if (gamesRef.current.length === 0) {
         setCatalogState('Public catalog is unavailable. Please try again later.');
       }
     }
