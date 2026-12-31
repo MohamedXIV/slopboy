@@ -545,7 +545,11 @@ export function V2DeviceShowcase() {
                 </dl>
 
                 <div className="sb-device-actions">
-                  <V2ActionLink href="/library" variant="primary" size="md">
+                  <V2ActionLink
+                    href={`/library?devices=${encodeURIComponent(activeEntry.spec.id)}`}
+                    variant="primary"
+                    size="md"
+                  >
                     Play in library <span aria-hidden="true">↗</span>
                   </V2ActionLink>
                   <V2ActionLink href="/ai" variant="secondary" size="md">

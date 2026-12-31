@@ -1,8 +1,9 @@
 'use client';
 
-import {createContext,useCallback,useContext,useEffect,useMemo,useState,type ReactNode} from 'react';
+import {Suspense,createContext,useCallback,useContext,useEffect,useMemo,useState,type ReactNode} from 'react';
 import Link from 'next/link';
 import {V2ActionLink,V2TextLink} from './V2RouteControls';
+import V2NavigationProgress from './V2NavigationProgress';
 import {usePathname} from 'next/navigation';
 import {Button} from '@heroui/react';
 import './v2-shell.css';
@@ -43,13 +44,18 @@ export default function V2AppShell({children}:{children:ReactNode}){
   const pathname=usePathname();
   const sharedHeroUI=pathname!=='/labs/design-system';
   const [theme,setTheme]=useState<V2Theme>('dark');
+  const [themeReady,setThemeReady]=useState(false);
   useEffect(()=>{
     const frame=requestAnimationFrame(()=>{
       try{
         if(window.localStorage.getItem(V2_THEME_STORAGE_KEY)==='light')setTheme('light');
       }catch{/* Preferences must never block a game. */}
     });
-    return()=>cancelAnimationFrame(frame);
+    const timer=window.setTimeout(()=>setThemeReady(true),300);
+    return()=>{
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
   },[]);
   const toggleTheme=useCallback(()=>{
     const next=theme==='dark'?'light':'dark';
@@ -62,7 +68,10 @@ export default function V2AppShell({children}:{children:ReactNode}){
   const onAccount=pathname==='/dashboard'||pathname.startsWith('/auth/')||pathname.startsWith('/manage/');
 
   return <ThemeContext.Provider value={state}>
-    <div className={`sb-v2-shell ${theme}${sharedHeroUI?' sb-heroui-live':''}`} data-v2-theme={theme} data-theme={theme}>
+    <div className={`sb-v2-shell ${theme}${sharedHeroUI?' sb-heroui-live':''}`} data-v2-theme={theme} data-theme={theme} data-theme-ready={themeReady?'true':undefined}>
+      <Suspense fallback={null}>
+        <V2NavigationProgress />
+      </Suspense>
       <header className="sb-v2-header">
         <div className="sb-v2-header-inner">
           <Link className="sb-v2-brand" href="/" aria-label="Slopboy home">
@@ -73,7 +82,7 @@ export default function V2AppShell({children}:{children:ReactNode}){
             <V2ActionLink href="/devices" size="sm" variant={onDevices?'secondary':'ghost'}
               ariaCurrent={onDevices?'page':undefined}>Devices</V2ActionLink>
             <V2ActionLink href="/library" size="sm" variant={onLibrary?'secondary':'ghost'}
-              ariaCurrent={onLibrary?'page':undefined}>My library</V2ActionLink>
+              ariaCurrent={onLibrary?'page':undefined}>Library</V2ActionLink>
             <V2ActionLink href="/dashboard" size="sm"
               variant={onAccount?'secondary':'ghost'}
               ariaCurrent={onAccount?'page':undefined}>

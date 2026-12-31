@@ -4,6 +4,7 @@ import { currentSubject } from '../../../../../lib/auth/server';
 import { sameOriginMutation } from '../../../../../lib/auth/auth-contract';
 import { readBoundedJson } from '../../../../../server/bounded-json';
 import { parseRatingInput } from '../../../../../server/community-contracts';
+import { revalidatePublicCatalog } from '../../../../../server/catalog-cache';
 import {
   deleteGameRating,
   readGameRatings,
@@ -67,6 +68,7 @@ export async function POST(
   try {
     const saved = await upsertGameRating(gameId, subject.id, parsed.rating);
     if (!saved) return err('RATING_NOT_ALLOWED', 403);
+    revalidatePublicCatalog();
     const summary = await readGameRatings(gameId, subject.id);
     return NextResponse.json({ summary }, { headers });
   } catch {
@@ -96,6 +98,7 @@ export async function DELETE(
 
   try {
     await deleteGameRating(gameId, subject.id);
+    revalidatePublicCatalog();
     const summary = await readGameRatings(gameId, subject.id);
     return NextResponse.json({ summary }, { headers });
   } catch {
