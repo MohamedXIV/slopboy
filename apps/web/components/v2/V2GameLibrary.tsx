@@ -199,7 +199,6 @@ export default function V2GameLibrary({
 
   const [games, setGames] = useState<PublicGame[]>(initialGames);
   const gamesRef = useRef<PublicGame[]>(initialGames);
-  gamesRef.current = games;
   const [offline, setOffline] = useState<InstalledGame[]>([]);
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [myGames, setMyGames] = useState<CatalogRow[] | null | undefined>(undefined);
@@ -242,6 +241,10 @@ export default function V2GameLibrary({
   });
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('q') ?? '');
   const { theme } = useV2Theme();
+
+  useEffect(() => {
+    gamesRef.current = games;
+  }, [games]);
 
   // Keep URL synchronized with active multi-filters, sort, and search query without dropping unrelated params
   useEffect(() => {
