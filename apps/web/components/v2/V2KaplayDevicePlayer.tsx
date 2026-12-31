@@ -68,6 +68,14 @@ function isTextTarget(target: EventTarget | null): boolean {
   );
 }
 
+function samplePaletteColors(colors: readonly string[], maxBars = 6): readonly string[] {
+  if (colors.length <= maxBars) return colors;
+  return Array.from({ length: maxBars }, (_, i) => {
+    const idx = Math.round((i * (colors.length - 1)) / (maxBars - 1));
+    return colors[idx] ?? colors[0];
+  });
+}
+
 /**
  * Canonical `/play/[gameId]` player for KAPLAY cartridges.
  * Renders inside the exact same V2DevicePlayer chrome, layout, controls, and
@@ -98,10 +106,13 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
   const [epoch, setEpoch] = useState(0);
   const [mode, setMode] = useState<'console' | 'game'>('console');
   const [fullscreen, setFullscreen] = useState(false);
+  const [compact, setCompact] = useState(false);
   const [muted, setMuted] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false);
-  const [quickGames, setQuickGames] = useState<{ id: string; title: string; genre: string; href: string }[]>([]);
+  const [quickGames, setQuickGames] = useState<
+    { id: string; title: string; genre: string; deviceLabel: string; href: string }[]
+  >([]);
   const [keyHeld, setKeyHeld] = useState<ReadonlyArray<InputName>>([]);
 
   const shellRef = useRef<HTMLDivElement>(null);
@@ -142,6 +153,17 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
   }, []);
 
   useEffect(() => {
+    const media = window.matchMedia('(max-width: 1023px)');
+    const sync = () => {
+      setCompact(media.matches);
+      if (!media.matches) setMobileSettingsOpen(false);
+    };
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+
+  useEffect(() => {
     hardwareRef.current = hardware;
     paletteColorsRef.current = activePalette?.colors ?? getV2DefaultPalette(hardware.id);
     if (lastFrameRef.current) paint(lastFrameRef.current);
@@ -165,6 +187,7 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
       id: b.gameId,
       title: b.title,
       genre: b.genre,
+      deviceLabel: getDeviceMeta(b.primaryDevice).name,
       href: b.playHref,
     }));
     fetch('/api/games?limit=24', { cache: 'no-store', signal: controller.signal })
@@ -177,6 +200,7 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
           id: item.id,
           title: item.title,
           genre: item.genre,
+          deviceLabel: 'Slopboy 1000',
           href: '/play/' + item.id,
         }));
         setQuickGames([...dbEntries, ...bundledEntries]);
@@ -408,93 +432,169 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
     const p = activePalette;
     return {
       '--v2-shell': s?.base ?? '#e7e2c8',
-      '--v2-shell-edge': s?.shadow ?? '#c6c0a2',
-      '--v2-bezel': s?.ink ?? '#354947',
-      '--v2-shell-text': s?.ink ?? '#293e39',
-      '--v2-accent': s?.accent ?? '#cf6756',
-      '--v2-lcd-0': p?.colors[0] ?? '#d8eab0',
-      '--v2-lcd-3': p?.colors[p.colors.length - 1] ?? '#1a3826',
+      '--v2-shadow': s?.shadow ?? '#c6c0a2',
+      '--v2-ink': s?.ink ?? '#293e39',
+      '--v2-face': s?.accent ?? '#cf6756',
+      '--v2-lcd-bg': p?.colors[0] ?? '#d8eab0',
+      '--v2-lcd-ink': p?.colors[p.colors.length - 1] ?? '#1a3826',
     } as CSSProperties;
   }, [activeShell, activePalette]);
 
-  const settingsContent = (
-    <div className="v2-panel-stack">
-      <div className="v2-panel-section">
-        <div className="v2-panel-head">
-          <h3>Shell finish</h3>
-          <span>{activeShell?.name ?? 'Default'}</span>
+  const swatchCols = Math.min(Math.max(shells.length, 1), 4);
+  const paletteCols = Math.min(Math.max(palettes.length, 1), 4);
+
+  const settingsPanel = (
+    <aside className="v2-side" aria-label="Handheld customization">
+      <div className="v2-side-intro">
+        <span className="v2-kicker">DEVICE APPEARANCE / YOUR SETTINGS</span>
+        <h1>
+          Make it <em>yours.</em>
+        </h1>
+        <p>
+          Customize your {deviceName} shell and palette without interrupting the game. Open your library to insert
+          another cartridge.
+        </p>
+      </div>
+
+      <div className="v2-option">
+        <div className="v2-option-header">
+          <h2>
+            Shell finish <small>Cosmetic only</small>
+          </h2>
+          <strong className="v2-active-choice">{activeShell?.name ?? 'Default'}</strong>
         </div>
-        <div className="v2-swatches">
+        <div
+          className="v2-swatches"
+          style={{ gridTemplateColumns: `repeat(${swatchCols}, minmax(0, 1fr))` }}
+        >
           {shells.map(s => (
             <button
               key={s.id}
               type="button"
-              className={'v2-swatch' + (s.id === activeShell?.id ? ' is-active' : '')}
+              className={'v2-swatch' + (s.id === activeShell?.id ? ' selected' : '')}
+              style={
+                {
+                  background: s.base,
+                  '--swatch-base': s.base,
+                  '--swatch-shadow': s.shadow,
+                  '--swatch-button': s.accent,
+                  '--swatch-ink': s.ink,
+                } as CSSProperties
+              }
+              title={s.name}
+              aria-label={'Shell: ' + s.name}
               aria-pressed={s.id === activeShell?.id}
               onClick={() => setShellId(s.id)}
             >
-              <span className="v2-swatch-chip" style={{ background: s.base, borderColor: s.shadow }} />
-              <span>{s.name}</span>
+              <span className="v2-swatch-chip" aria-hidden="true">
+                <i className="v2-swatch-dot" />
+              </span>
+              <span className="v2-swatch-name">{s.name}</span>
             </button>
           ))}
         </div>
       </div>
 
-      <div className="v2-panel-section">
-        <div className="v2-panel-head">
-          <h3>Display palette</h3>
-          <span>{activePalette?.name ?? 'Default'}</span>
+      <div className="v2-option">
+        <div className="v2-option-header">
+          <h2>
+            Display palette <small>{hardware.display.indexedColors} indexed colors</small>
+          </h2>
+          <strong className="v2-active-choice">{activePalette?.name ?? 'Default'}</strong>
         </div>
-        <div className="v2-swatches">
+        <div
+          className="v2-palettes"
+          style={{ gridTemplateColumns: `repeat(${paletteCols}, minmax(0, 1fr))` }}
+        >
           {palettes.map(p => (
             <button
               key={p.id}
               type="button"
-              className={'v2-swatch' + (p.id === activePalette?.id ? ' is-active' : '')}
+              className={p.id === activePalette?.id ? 'chosen' : ''}
               aria-pressed={p.id === activePalette?.id}
               onClick={() => setPaletteId(p.id)}
             >
-              <span
-                className="v2-swatch-chip"
-                style={{
-                  background: `linear-gradient(135deg, ${p.colors[0]} 0%, ${p.colors[Math.min(2, p.colors.length - 1)]} 55%, ${p.colors[p.colors.length - 1]} 100%)`,
-                }}
-              />
-              <span>{p.name}</span>
+              <span className="v2-palette-bars">
+                {samplePaletteColors(p.colors).map((c, idx) => (
+                  <i key={`${p.id}-${idx}-${c}`} style={{ background: c }} />
+                ))}
+              </span>
+              <span className="v2-palette-title">{p.name}</span>
             </button>
           ))}
         </div>
       </div>
 
-      <div className="v2-panel-section">
-        <div className="v2-panel-head">
-          <h3>Audio</h3>
-          <span>{muted ? 'Muted' : 'On'}</span>
+      <div className="v2-option">
+        <div className="v2-fx-heading v2-toggle">
+          <div>
+            <h2>
+              Audio <small>{muted ? 'Muted' : 'Synthesizer active'}</small>
+            </h2>
+            <p>Toggle handheld speaker sound effects and chiptune audio.</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-label="Handheld audio"
+            aria-checked={!muted}
+            className={!muted ? 'enabled' : ''}
+            onClick={() => setMuted(m => !m)}
+          >
+            <i />
+          </button>
         </div>
-        <Button size="sm" variant="secondary" className="sb-control" onPress={() => setMuted(m => !m)}>
-          {muted ? 'Unmute sound' : 'Mute sound'}
-        </Button>
       </div>
-    </div>
+
+      <div className="v2-specs">
+        <div>
+          <span>LOGICAL DISPLAY</span>
+          <strong>
+            {hardware.display.width} × {hardware.display.height}
+          </strong>
+        </div>
+        <div>
+          <span>SCREEN COLORS</span>
+          <strong>{hardware.display.indexedColors} indexed</strong>
+        </div>
+        <div>
+          <span>ENGINE</span>
+          <strong>KAPLAY sandbox</strong>
+        </div>
+        <div>
+          <span>HANDHELD</span>
+          <strong>{deviceName}</strong>
+        </div>
+      </div>
+      <p className="v2-security">
+        Vetted KAPLAY cartridge running inside an opaque-origin isolated sandbox. Local progress saves stay on your
+        device.
+      </p>
+    </aside>
   );
 
   return (
-    <main className={'v2-player-page ' + theme} data-v2-theme={theme}>
-      <section className="v2-player-head" aria-label="Active cartridge">
+    <main className="v2-player" data-v2-theme={theme}>
+      <section className="v2-player-toolbar" aria-label="Current game controls">
         <div className="v2-session-id">
-          <strong>{game.title}</strong>
-          <span>
-            {game.genre} · {deviceName} · KAPLAY
+          <span className="v2-player-toolbar-kicker">
+            CARTRIDGE INSERTED / {deviceName.toUpperCase()} · KAPLAY
           </span>
+          <strong>{game.title}</strong>
         </div>
-        <div className="v2-player-actions">
+        <div className="v2-player-toolbar-actions">
           <Button
             size="sm"
             variant="secondary"
-            className="sb-control v2-change-game"
-            onPress={() => setLibraryOpen(true)}
+            className="sb-control sb-control-primary v2-change-game"
+            aria-label="Open quick game library"
+            onPress={() => {
+              heldRef.current.clear();
+              syncButtons();
+              setLibraryOpen(true);
+            }}
           >
-            Change cartridge
+            ↧ Change cartridge
           </Button>
           <Link href="/library" className="v2-full-library-link">
             Full library
@@ -543,6 +643,26 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
             ref={shellRef}
             style={shellStyle}
           >
+            {/* Compositor-active isolated opaque-origin sandbox host for KAPLAY execution.
+                Must stay inside the visible viewport with real dimensions and non-zero opacity
+                so Chromium schedules WebGL requestAnimationFrame (and works in 2D, 2.5D, 3D,
+                and Fullscreen modes without being hidden by .v2-3d-active .v2-hardware-body). */}
+            <div
+              ref={sandboxRef}
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                right: 0,
+                bottom: 0,
+                width: hardware.display.width,
+                height: hardware.display.height,
+                overflow: 'hidden',
+                opacity: 0.01,
+                pointerEvents: 'none',
+                zIndex: 0,
+              }}
+            />
+
             <div className="v2-stage-hud v2-stage-hud-tl" aria-hidden="true">
               <span>DISPLAY // {(activePalette?.name ?? 'DEFAULT').toUpperCase()}</span>
               <span>ENGINE // KAPLAY</span>
@@ -591,7 +711,12 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
                   <span className="v2-bezel-fx-tag">KAPLAY</span>
                 </div>
                 <div className="v2-display-well">
-                  <div className="v2-display">
+                  <div
+                    className="v2-display"
+                    style={{
+                      aspectRatio: `${hardware.display.width} / ${hardware.display.height}`,
+                    }}
+                  >
                     <canvas
                       className="v2-raw-frame"
                       width={hardware.display.width}
@@ -599,9 +724,6 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
                       ref={canvasRef}
                       role="img"
                       aria-label={game.title + ' game screen'}
-                      style={{
-                        aspectRatio: `${hardware.display.width} / ${hardware.display.height}`,
-                      }}
                     />
                     <div
                       className={
@@ -617,7 +739,9 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
                 </div>
                 <div className="v2-screen-note">
                   <span className="v2-bezel-tick" aria-hidden="true" />
-                  <span>{deviceName.toUpperCase()} · {hardware.display.indexedColors} COLORS</span>
+                  <span>
+                    {deviceName.toUpperCase()} · {hardware.display.indexedColors} COLORS
+                  </span>
                   <span className="v2-bezel-tick" aria-hidden="true" />
                 </div>
               </div>
@@ -739,67 +863,89 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
           </div>
         </section>
 
-        <aside className="v2-panel" aria-label="Handheld customization">
-          {settingsContent}
-        </aside>
+        {!compact && settingsPanel}
       </div>
 
-      {/* Hidden isolated opaque-origin sandbox host for KAPLAY execution */}
-      <div
-        ref={sandboxRef}
-        aria-hidden="true"
-        style={{
-          position: 'fixed',
-          width: 1,
-          height: 1,
-          overflow: 'hidden',
-          opacity: 0,
-          pointerEvents: 'none',
-          left: -9999,
-          top: -9999,
-        }}
-      />
-
-      <Drawer.Backdrop isOpen={libraryOpen} onOpenChange={setLibraryOpen} variant="blur">
-        <Drawer.Content placement="right" className="v2-quick-library-drawer">
-          <Drawer.Dialog>
-            <Drawer.CloseTrigger />
-            <Drawer.Header>
-              <Drawer.Heading>Switch cartridge</Drawer.Heading>
-            </Drawer.Header>
-            <Drawer.Body>
-              <div className="v2-quick-list">
-                {quickGames.map((item, idx) => (
-                  <Link
-                    key={item.id}
-                    href={item.href}
-                    className={'v2-quick-cartridge' + (item.id === game.gameId ? ' is-current' : '')}
-                    onClick={() => setLibraryOpen(false)}
-                  >
-                    <V2CartridgeArt id={item.id} title={item.title} genre={item.genre} index={idx} compact />
-                    <div>
-                      <strong>{item.title}</strong>
-                      <span>{item.genre}</span>
+      <Drawer>
+        <Drawer.Backdrop isOpen={libraryOpen} onOpenChange={setLibraryOpen} variant="blur">
+          <Drawer.Content placement="left">
+            <Drawer.Dialog
+              className={`v2-quick-library-drawer sb-v2-dialog sb-heroui-live ${theme}`}
+              data-v2-theme={theme}
+              aria-label="Change game from your library"
+            >
+              <Drawer.Header>
+                <Drawer.Heading>Change cartridge</Drawer.Heading>
+                <Drawer.CloseTrigger aria-label="Close quick game library">✕</Drawer.CloseTrigger>
+              </Drawer.Header>
+              <Drawer.Body>
+                <p className="v2-quick-library-description">
+                  Select a cartridge to insert into this Slopboy. Your current game remains running until you choose
+                  another.
+                </p>
+                <div className="v2-quick-cartridge-list" role="list">
+                  {quickGames.map((item, index) => (
+                    <div role="listitem" key={item.id}>
+                      <Link
+                        href={item.href}
+                        scroll={false}
+                        className={'v2-quick-cartridge' + (item.id === game.gameId ? ' is-current' : '')}
+                        aria-current={item.id === game.gameId ? 'page' : undefined}
+                        onClick={event => {
+                          if (item.id === game.gameId) event.preventDefault();
+                          setLibraryOpen(false);
+                        }}
+                      >
+                        <V2CartridgeArt id={item.id} title={item.title} emblem="◆" index={index} compact />
+                        <span className="v2-quick-cartridge-copy">
+                          <strong>{item.title}</strong>
+                          <small>
+                            {item.genre} · {item.deviceLabel}
+                          </small>
+                          <span>{item.id === game.gameId ? '● Currently inserted' : '↧ Insert cartridge'}</span>
+                        </span>
+                      </Link>
                     </div>
-                  </Link>
-                ))}
-              </div>
-            </Drawer.Body>
-          </Drawer.Dialog>
-        </Drawer.Content>
-      </Drawer.Backdrop>
+                  ))}
+                </div>
+                <Link className="v2-quick-library-all" href="/library">
+                  Browse your full library ↗
+                </Link>
+              </Drawer.Body>
+              <Drawer.Footer>
+                <Button className="sb-control" variant="secondary" onPress={() => setLibraryOpen(false)}>
+                  Continue playing
+                </Button>
+              </Drawer.Footer>
+            </Drawer.Dialog>
+          </Drawer.Content>
+        </Drawer.Backdrop>
+      </Drawer>
 
-      <Drawer.Backdrop isOpen={mobileSettingsOpen} onOpenChange={setMobileSettingsOpen} variant="blur">
-        <Drawer.Content placement="bottom">
-          <Drawer.Dialog>
-            <Drawer.CloseTrigger />
-            <Drawer.Header>
-              <Drawer.Heading>Handheld settings</Drawer.Heading>
-            </Drawer.Header>
-            <Drawer.Body>{settingsContent}</Drawer.Body>
-          </Drawer.Dialog>
-        </Drawer.Content>
-      </Drawer.Backdrop>
+      {compact && (
+        <Drawer>
+          <Drawer.Backdrop isOpen={mobileSettingsOpen} onOpenChange={setMobileSettingsOpen} variant="blur">
+            <Drawer.Content placement="right">
+              <Drawer.Dialog
+                className={`v2-mobile-drawer sb-v2-dialog sb-heroui-live ${theme}`}
+                aria-label="Slopboy display and shell settings"
+                data-v2-theme={theme}
+              >
+                <Drawer.Header>
+                  <Drawer.Heading>Device settings</Drawer.Heading>
+                  <Drawer.CloseTrigger aria-label="Close device settings">✕</Drawer.CloseTrigger>
+                </Drawer.Header>
+                <Drawer.Body>{settingsPanel}</Drawer.Body>
+                <Drawer.Footer>
+                  <Button className="sb-control" variant="secondary" onPress={() => setMobileSettingsOpen(false)}>
+                    Done
+                  </Button>
+                </Drawer.Footer>
+              </Drawer.Dialog>
+            </Drawer.Content>
+          </Drawer.Backdrop>
+        </Drawer>
+      )}
     </main>
   );
 }
