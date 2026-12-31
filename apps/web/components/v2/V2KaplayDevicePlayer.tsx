@@ -124,8 +124,8 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
   );
 
   const cartridgeAppearance = useMemo(
-    () => makeCartridgeAppearance({ gameId: game.gameId, title: game.title, genre: game.genre }),
-    [game.gameId, game.title, game.genre],
+    () => makeCartridgeAppearance(game.gameId),
+    [game.gameId],
   );
 
   const paint = useCallback((pixels: Uint8Array) => {
@@ -766,14 +766,14 @@ export default function V2KaplayDevicePlayer({ game }: { game: BundledKaplayGame
             </Drawer.Header>
             <Drawer.Body>
               <div className="v2-quick-list">
-                {quickGames.map(item => (
+                {quickGames.map((item, idx) => (
                   <Link
                     key={item.id}
                     href={item.href}
                     className={'v2-quick-cartridge' + (item.id === game.gameId ? ' is-current' : '')}
                     onClick={() => setLibraryOpen(false)}
                   >
-                    <V2CartridgeArt gameId={item.id} title={item.title} genre={item.genre} />
+                    <V2CartridgeArt id={item.id} title={item.title} genre={item.genre} index={idx} compact />
                     <div>
                       <strong>{item.title}</strong>
                       <span>{item.genre}</span>
