@@ -188,6 +188,7 @@ export default function V2GameLibrary({
 
   const [games, setGames] = useState<PublicGame[]>(initialGames);
   const gamesRef = useRef<PublicGame[]>(initialGames);
+  const [catalogOffline, setCatalogOffline] = useState(false);
   const [offline, setOffline] = useState<InstalledGame[]>([]);
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [myGames, setMyGames] = useState<CatalogRow[] | null | undefined>(undefined);
@@ -318,6 +319,7 @@ export default function V2GameLibrary({
         { cache: 'no-store', headers: reqHeaders },
       );
       if (response.status === 304) {
+        setCatalogOffline(false);
         setCatalogState('');
         void verifyPlayableStatus(gamesRef.current);
         return;
@@ -335,9 +337,11 @@ export default function V2GameLibrary({
         return merged;
       });
       setCursor(data.nextCursor);
+      setCatalogOffline(false);
       setCatalogState('');
       void verifyPlayableStatus(results);
     } catch {
+      setCatalogOffline(true);
       if (gamesRef.current.length === 0) {
         setCatalogState('Public catalog is unavailable. Please try again later.');
       }
@@ -1252,7 +1256,7 @@ export default function V2GameLibrary({
               .filter(
                 id =>
                   !offline.some(item => item.gameId === id) &&
-                  !games.some(game => game.gameId === id),
+                  (catalogOffline || !games.some(game => game.gameId === id)),
               )
               .map(id => (
                 <div key={id} className="v2-orphan-save">
