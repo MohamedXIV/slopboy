@@ -1,8 +1,9 @@
 'use client';
 
-import {createContext,useCallback,useContext,useEffect,useMemo,useState,type ReactNode} from 'react';
+import {Suspense,createContext,useCallback,useContext,useEffect,useMemo,useState,type ReactNode} from 'react';
 import Link from 'next/link';
 import {V2ActionLink,V2TextLink} from './V2RouteControls';
+import V2NavigationProgress from './V2NavigationProgress';
 import {usePathname} from 'next/navigation';
 import {Button} from '@heroui/react';
 import './v2-shell.css';
@@ -57,12 +58,15 @@ export default function V2AppShell({children}:{children:ReactNode}){
     try{window.localStorage.setItem(V2_THEME_STORAGE_KEY,next);}catch{/* Optional guest preference. */}
   },[theme]);
   const state=useMemo(()=>({theme,toggleTheme}),[theme,toggleTheme]);
-  const onDevices=pathname==='/'||pathname==='/devices';
+  const onDevices=pathname==='/devices';
   const onLibrary=pathname==='/library'||pathname.startsWith('/play/')||pathname.startsWith('/games/');
   const onAccount=pathname==='/dashboard'||pathname.startsWith('/auth/')||pathname.startsWith('/manage/');
 
   return <ThemeContext.Provider value={state}>
     <div className={`sb-v2-shell ${theme}${sharedHeroUI?' sb-heroui-live':''}`} data-v2-theme={theme} data-theme={theme}>
+      <Suspense fallback={null}>
+        <V2NavigationProgress />
+      </Suspense>
       <header className="sb-v2-header">
         <div className="sb-v2-header-inner">
           <Link className="sb-v2-brand" href="/" aria-label="Slopboy home">
@@ -73,7 +77,7 @@ export default function V2AppShell({children}:{children:ReactNode}){
             <V2ActionLink href="/devices" size="sm" variant={onDevices?'secondary':'ghost'}
               ariaCurrent={onDevices?'page':undefined}>Devices</V2ActionLink>
             <V2ActionLink href="/library" size="sm" variant={onLibrary?'secondary':'ghost'}
-              ariaCurrent={onLibrary?'page':undefined}>My library</V2ActionLink>
+              ariaCurrent={onLibrary?'page':undefined}>Library</V2ActionLink>
             <V2ActionLink href="/dashboard" size="sm"
               variant={onAccount?'secondary':'ghost'}
               ariaCurrent={onAccount?'page':undefined}>

@@ -9,6 +9,93 @@
 }
 .sb-v2-shell * { box-sizing: border-box; }
 .sb-v2-main { flex: 1; min-width: 0; }
+html[data-sb-navigating="true"] .sb-v2-main {
+  opacity: 0.72;
+  transition: opacity 140ms ease;
+}
+
+/* Instant top navigation progress bar */
+.sb-nav-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 100;
+  pointer-events: none;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.sb-nav-progress-bar {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #ffffff));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 55%, transparent);
+  transform-origin: left center;
+}
+.sb-nav-progress.is-loading .sb-nav-progress-bar {
+  width: 78%;
+  animation: sb-nav-progress-slide 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.sb-nav-progress.is-done .sb-nav-progress-bar {
+  width: 100%;
+  transition: width 180ms ease-out, opacity 220ms ease-out;
+  opacity: 0;
+}
+@keyframes sb-nav-progress-slide {
+  0% { width: 8%; }
+  35% { width: 48%; }
+  75% { width: 74%; }
+  100% { width: 86%; }
+}
+
+/* Instant client-side PlayLoadingStage overlay on /play/* transitions */
+.sb-nav-play-overlay {
+  position: fixed;
+  inset: 70px 0 0 0;
+  z-index: 60;
+  background: color-mix(in srgb, var(--background) 96%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  overflow-y: auto;
+}
+
+/* Route-level skeleton loaders */
+.sb-route-skeleton {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 40px clamp(16px, 4vw, 52px) 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.sb-skel-block,
+.sb-skel-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--foreground) 7%, var(--background));
+  border: 1px solid var(--border);
+}
+.sb-skel-block::after,
+.sb-skel-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--foreground) 7%, transparent), transparent);
+  animation: sb-skel-shimmer 1.3s ease-in-out infinite;
+}
+@keyframes sb-skel-shimmer {
+  100% { transform: translateX(100%); }
+}
+.sb-skel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 18px;
+}
+.sb-skel-card { height: 340px; }
+
 .sb-v2-header {
   position: sticky;
   top: 0;
@@ -128,6 +215,7 @@
 }
 @media (max-width: 760px) {
   .sb-v2-header-inner { min-height: 60px; padding: 10px 14px; gap: 8px; }
+  .sb-nav-play-overlay { inset: 60px 0 0 0; }
   .sb-v2-brand { font-size: 18px; }
   .sb-v2-nav { gap: 4px; }
   .sb-v2-nav .button { padding-inline: 10px; font-size: 12px; }
