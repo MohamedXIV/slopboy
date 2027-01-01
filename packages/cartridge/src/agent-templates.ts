@@ -628,7 +628,7 @@ export function getEngineCapabilities(options: { engineId: string; deviceProfile
     audioGuideline,
     'Persistence must use the Host Storage API envelope only where the selected adapter supports it.',
     ...SAVE_AUTHORING_GUIDELINES,
-  ].join('\\n');
+  ].join('\n');
 
   return {
     engine: desc,
