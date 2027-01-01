@@ -31,6 +31,8 @@ export function getGameGuideContract() {
       name: engine.name,
       version: engine.version,
       status: engine.status,
+      runtimeKind: engine.runtimeKind,
+      availability: engine.availability,
       adapterProtocol: engine.adapterProtocol,
       allowedImports: engine.allowedImports,
     })),
@@ -66,7 +68,7 @@ export function getGameGuideContract() {
 export function getGameGuideMarkdown(): string {
   const guide = getGameGuideContract();
   const engineRows = guide.engines.map(engine =>
-    `| \`${engine.id}\` | \`${engine.version}\` | ${engine.status} | ${engine.allowedImports.map(name => `\`${name}\``).join(', ')} |`
+    `| \`${engine.id}\` | \`${engine.version}\` | ${engine.status} | ${engine.availability.template} | ${engine.availability.privateBuild} | ${engine.availability.ownerPreview} | ${engine.availability.publicPublish} | ${engine.allowedImports.map(name => `\`${name}\``).join(', ')} |`
   ).join('\n');
 
   return `# Slopboy game guide for ChatGPT, Claude and other AI assistants
@@ -90,11 +92,11 @@ Slopboy is an imaginary handheld console, so treat the hardware and security rul
 
 ## Engine registry: exact pinned versions and honest readiness
 
-| Engine ID | Version | Current status | Allowed source imports |
-| --- | --- | --- | --- |
+| Engine ID | Version | Status | Template | Private build | Owner preview | Public publish | Allowed source imports |
+| --- | --- | --- | --- | --- | --- | --- | --- |
 ${engineRows}
 
-\`kaplay\` is the **first experimental adapter candidate**, *not* approved for arbitrary user-game execution. \`phaser\` and \`pixi\` are planned; \`pixel-v1\` only preserves legacy compatibility. Do not promise a playable preview or choose a planned engine as if its adapter were ready. Engine selection follows the game needs and actual runtime approval; Genre never hard-locks an engine.
+\`kaplay\` has a maintained starter and private source build, but owner preview is currently blocked pending module-linking/runtime acceptance; public publishing is separately blocked. \`phaser\` and \`pixi\` are planned and cannot be selected for authoring yet; \`pixel-v1\` is legacy compatibility only. Do not promise a playable preview or choose a planned engine as if its adapter were ready. Engine selection follows game needs and the availability matrix above; Genre never hard-locks an engine.
 
 ## Built-in Sound Bank & procedural audio
 

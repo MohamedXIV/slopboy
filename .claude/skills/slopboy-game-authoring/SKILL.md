@@ -25,4 +25,4 @@ Before generating or changing a Slopboy game:
 - PixiJS 8.21.0: planned renderer; gameplay kit required.
 - pixel-v1: legacy compatibility only.
 
-For a new engine, implement and test its adapter, import resolver, host lifecycle, output conversion and sandbox behavior before exposing its template.
+For a new engine, implement and test its adapter, import resolver, host lifecycle, output conversion and sandbox behavior before exposing its template. Three.js is a future evaluation candidate only; it has no registered version or selectable adapter yet.

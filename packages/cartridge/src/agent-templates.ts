@@ -656,6 +656,10 @@ export function getGameTemplate(options: {
     throw new Error(`Unknown engineId "${options.engineId}". Supported engines: ${Object.keys(ENGINE_REGISTRY).join(', ')}`);
   }
 
+  if (desc.availability.template === 'planned' || desc.availability.template === 'blocked') {
+    throw new Error(`ENGINE_NOT_READY: ${desc.name} does not have a maintained authoring template yet`);
+  }
+
   const profile = resolveDeviceProfile(options.deviceProfile);
   const deviceProfile = profile.id;
   // The maintained starter sources still target the 1000 geometry and inputs.

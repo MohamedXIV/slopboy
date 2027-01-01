@@ -10,6 +10,8 @@ import {
   type GamePromptOptions,
 } from '../../lib/ai/game-prompt.ts';
 import {GAME_IMPORT_PATH,getGameGuideMarkdown} from '../../lib/ai/game-guide.ts';
+import {ENGINE_REGISTRY} from '../../../../packages/cartridge/src/engine-registry.ts';
+import {listV2HardwareProfiles,V2_DEVICE_1000} from '../../../../packages/hardware/src/v2.ts';
 
 const GENRES = [
   ['','No preference — surprise me'],
@@ -118,6 +120,26 @@ export default function AIGameBuilder() {
       <div className="sb-ai-device-controls"><span>↑ ↓ ← →</span><span>A · B</span><span>START · SELECT</span></div>
       <p>Current manual authoring target: Slopboy 1000. Other hardware profiles are defined in the platform registry, but their authoring templates and runtime output paths are not enabled yet.</p>
       <div className="sb-ai-device-caution">KAPLAY source templates are available, but owner preview is currently blocked while the sandbox module-linking/runtime gate is repaired. Phaser 4 and PixiJS are registered as planned, not selectable engines.</div>
+      <div className="mt-4 space-y-2" aria-label="Registered device profiles">
+        <p className="text-[11px] font-semibold tracking-wider text-muted">DEVICE PROFILE CATALOG</p>
+        {listV2HardwareProfiles().map(profile => (
+          <div key={profile.id} className="flex items-center justify-between gap-3 rounded-md border border-separator px-3 py-2 text-xs">
+            <span>{profile.id} · {profile.display.width}×{profile.display.height} · {profile.display.indexedColors} colors</span>
+            <span className={profile.id === V2_DEVICE_1000.id ? 'text-success' : 'text-muted'}>
+              {profile.id === V2_DEVICE_1000.id ? 'Authoring target' : 'Template pending'}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="mt-4 space-y-2" aria-label="Registered engine readiness">
+        <p className="text-[11px] font-semibold tracking-wider text-muted">ENGINE READINESS</p>
+        {Object.values(ENGINE_REGISTRY).map(engine => (
+          <div key={engine.id} className="flex items-center justify-between gap-3 rounded-md border border-separator px-3 py-2 text-xs">
+            <span>{engine.name} · {engine.version}</span>
+            <span className="text-muted">{engine.availability.template === 'ready' ? 'Template ready' : engine.availability.template === 'legacy-only' ? 'Legacy only' : 'Planned'}</span>
+          </div>
+        ))}
+      </div>
     </aside>
     <div className="sb-ai-privacy">No account or OAuth required to prepare a prompt. Clicking an AI button sends your idea to that service; nothing is submitted to Slopboy.</div>
   </section>;
