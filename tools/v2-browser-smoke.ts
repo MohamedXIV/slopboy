@@ -195,9 +195,12 @@ async function main(){
       await sleep(180);
     }
     if(!libraryReady)throw Error('Library route failed to render');
-    const libraryCount=Number(await evalJs("document.querySelectorAll('.v2-cart-grid .v2-library-game').length"));
-    if(libraryCount!==4)throw Error('Database-backed library cartridges missing: '+libraryCount);
-    if(await evalJs(`!!document.querySelector('.v2-cartridge-link[href="/play/${BROWSER_RUNTIME_FIXTURE.gameId}"]')`)!==true)throw Error('Runtime-added database game missing from discovery');
+    const libraryPaths=JSON.parse(String(await evalJs("JSON.stringify(Array.from(document.querySelectorAll('.v2-cart-grid .v2-library-game .v2-cartridge-link')).map(link=>new URL(link.href).pathname))"))) as string[];
+    const expectedLibraryPaths=[...GAMES.map(game=>'/play/'+game.gameId),'/play/'+BROWSER_RUNTIME_FIXTURE.gameId];
+    const missingLibraryPaths=expectedLibraryPaths.filter(path=>!libraryPaths.includes(path));
+    if(missingLibraryPaths.length>0)throw Error('Database-backed library fixtures missing: '+missingLibraryPaths.join(', ')+' (found '+libraryPaths.length+' database-backed cartridges)');
+    if(new Set(libraryPaths).size!==libraryPaths.length)throw Error('Database-backed library contains duplicate cartridge entries');
+    if(libraryPaths.length<expectedLibraryPaths.length)throw Error('Database-backed library returned fewer entries than its required fixtures');
     const librarySharedChrome=await evalJs("document.querySelectorAll('.sb-v2-header').length===1&&document.querySelectorAll('.sb-v2-footer').length===1&&!document.querySelector('.v2-library-header,.v2-library-footer')");
     if(librarySharedChrome!==true)throw Error('Library incorrectly rendered a duplicated local header or footer');
     let lightPersisted=false;
