@@ -112,6 +112,10 @@ test('recommendEngine provides genre-based recommendations and alternatives', ()
   assert.equal(shader.recommendedEngine, 'kaplay', 'planned PixiJS must not be selected as executable');
   assert.ok(shader.alternatives.some(a => a.engineId === 'pixi' && /planned/i.test(a.rationale)));
 
+  const threeDimensional = recommendEngine('3D exploration game using Three.js');
+  assert.equal(threeDimensional.recommendedEngine, 'kaplay');
+  assert.match(threeDimensional.rationale, /no registered 3D engine adapter/i);
+
   const minimal = recommendEngine('minimal retro procedural pixel art grid');
   assert.equal(minimal.recommendedEngine, 'kaplay', 'Pixel V1 is a legacy compatibility lane');
 });

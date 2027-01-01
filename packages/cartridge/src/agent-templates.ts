@@ -524,6 +524,15 @@ export function recommendEngine(promptOrGenre: string): EngineRecommendation {
   const text = (promptOrGenre || '').toLowerCase();
   const futureEngineNote = 'Phaser 4 is registered for this kind of game but remains planned; it is not an executable cartridge target yet.';
 
+  if (text.includes('3d') || text.includes('three.js') || text.includes('threejs') || text.includes('3-d')) {
+    return {
+      recommendedEngine: 'kaplay',
+      engineName: 'KAPLAY',
+      rationale: 'Slopboy has no registered 3D engine adapter yet. KAPLAY is only a 2D fallback; adapt the concept into a 2D game or wait for a separately reviewed 3D renderer such as a future Three.js adapter.',
+      alternatives: [],
+    };
+  }
+
   if (text.includes('physics') || text.includes('tilemap') || text.includes('rpg') || text.includes('scene')) {
     return {
       recommendedEngine: 'kaplay',
@@ -623,7 +632,8 @@ export function getEngineCapabilities(options: { engineId: string; deviceProfile
   const guidelines = [
     `Target: ${desc.name} (${desc.version}) on ${profile.id} (${output.width}x${output.height}, ${output.colors} indexed colors).`,
     `Readiness: template=${desc.availability.template}, privateBuild=${desc.availability.privateBuild}, ownerPreview=${desc.availability.ownerPreview}, publicPublish=${desc.availability.publicPublish}.`,
-    `Supported device profiles: ${desc.supportedDeviceProfiles.join(', ') || 'none'}.`,
+    `Runtime-supported device profiles: ${desc.supportedDeviceProfiles.join(', ') || 'none'}.`,
+    `Template-supported device profiles: ${desc.templateDeviceProfiles.join(', ') || 'none'}.`,
     `Entrypoint must be in src/ with extension ${desc.entrypointExtensions.join(' or ')}.`,
     `Allowed imports: ${desc.allowedImports.join(', ')}. Remote CDN scripts and unapproved packages are strictly rejected.`,
     'No DOM access (window, document) and no network calls (fetch, WebSocket).',
