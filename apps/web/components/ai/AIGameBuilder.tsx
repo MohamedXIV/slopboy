@@ -46,7 +46,7 @@ export default function AIGameBuilder() {
 
   function openIn(provider: ChatProvider) {
     if (!ready) return;
-    const guideUrl = `${window.location.origin}/ai/game-guide/v1.md`;
+    const guideUrl = `${window.location.origin}/ai/game-guide/v1.md?deviceProfile=${encodeURIComponent(deviceProfile)}`;
     const prompt = buildLaunchPrompt(options, guideUrl);
     // The outbound prompt contains the user's idea only after this explicit click.
     window.open(buildProviderUrl(provider, prompt), '_blank', 'noopener,noreferrer');
@@ -112,7 +112,7 @@ export default function AIGameBuilder() {
       <div className="sb-ai-builder-foot">
         <a href={GAME_IMPORT_PATH}>Import generated source</a>
         <a href="/ai/game-guide/v1.md" target="_blank" rel="noopener noreferrer">View as Markdown ↗</a>
-        <a href="/ai/game-guide/v1.json" target="_blank" rel="noopener noreferrer">Machine-readable JSON ↗</a>
+        <a href={`/ai/game-guide/v1.json?deviceProfile=${encodeURIComponent(deviceProfile)}`} target="_blank" rel="noopener noreferrer">Machine-readable JSON ↗</a>
       </div>
       {status ? (
         <Alert status="default" className="sb-ai-status-alert">
