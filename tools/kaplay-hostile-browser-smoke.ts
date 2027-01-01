@@ -87,7 +87,7 @@ const FIXTURES: readonly HostileFixture[] = [
           fetchBlocked: false,
           xhrBlocked: false,
           websocketBlocked: false,
-          beaconNotQueued: false,
+          beaconAttempted: false,
           remoteImportBlocked: false,
         };
 
@@ -107,8 +107,11 @@ const FIXTURES: readonly HostileFixture[] = [
         } catch { checks.xhrBlocked = true; }
 
         try {
-          checks.beaconNotQueued = navigator.sendBeacon(vectorUrl('beacon'), 'slopboy-canary') === false;
-        } catch { checks.beaconNotQueued = true; }
+          if (typeof navigator.sendBeacon === 'function') {
+            navigator.sendBeacon(vectorUrl('beacon'), 'slopboy-canary');
+          }
+          checks.beaconAttempted = true;
+        } catch { checks.beaconAttempted = true; }
 
         try {
           checks.websocketBlocked = await new Promise(resolve => {
@@ -131,6 +134,9 @@ const FIXTURES: readonly HostileFixture[] = [
         try {
           await import(new URL('/remote-module.js', canaryUrl).href);
         } catch { checks.remoteImportBlocked = true; }
+
+        // Let queued beacons reach the loopback server before the host reads canary counters.
+        await new Promise(resolve => setTimeout(resolve, 500));
 
         parent.postMessage({
           scope,
