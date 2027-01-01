@@ -32,6 +32,7 @@ test('listSupportedEngines returns all registered engines with pinned versions a
   assert.equal(kaplay.availability.template, 'ready');
   assert.equal(kaplay.availability.privateBuild, 'ready');
   assert.equal(kaplay.availability.ownerPreview, 'blocked');
+  assert.deepEqual(kaplay.supportedDeviceProfiles, ['slopboy-1000']);
   assert.equal(kaplay.isProductionReady, false, 'Private authoring readiness must not imply public release approval');
   assert.equal(kaplay.deviceOutput.width, 160);
   assert.equal(kaplay.deviceOutput.height, 144);
@@ -49,6 +50,7 @@ test('listSupportedEngines returns all registered engines with pinned versions a
   assert.equal(phaser.version, '4.2.1');
   assert.equal(phaser.status, 'planned');
   assert.equal(phaser.availability.template, 'planned');
+  assert.deepEqual(phaser.supportedDeviceProfiles, []);
 
   const pixi = engines.find(e => e.id === 'pixi');
   assert.ok(pixi);
@@ -99,6 +101,7 @@ test('recommendEngine provides genre-based recommendations and alternatives', ()
 test('planned frameworks are discoverable but rejected by manifest authoring validation', () => {
   assert.throws(() => getGameTemplate({engineId: 'phaser'}), /ENGINE_NOT_READY|not ready/i);
   assert.throws(() => getGameTemplate({engineId: 'pixi'}), /ENGINE_NOT_READY|not ready/i);
+  assert.throws(() => getGameTemplate({engineId: 'kaplay', deviceProfile: 'slopboy-pocket'}), /No maintained KAPLAY starter\/runtime output path/);
 });
 
 test('getGameTemplate generates valid, typed, and packable KAPLAY cartridge starter', () => {

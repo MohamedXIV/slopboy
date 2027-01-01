@@ -72,6 +72,7 @@ export interface SupportedEngineInfo {
   readonly status: EngineStatus;
   readonly availability: EngineDescriptor['availability'];
   readonly runtimeKind: EngineDescriptor['runtimeKind'];
+  readonly supportedDeviceProfiles: readonly string[];
   readonly isProductionReady: boolean;
   readonly description: string;
   readonly allowedImports: readonly string[];
@@ -591,6 +592,7 @@ export function listSupportedEngines(options?: { deviceProfile?: string }): read
     status: desc.status,
     availability: desc.availability,
     runtimeKind: desc.runtimeKind,
+    supportedDeviceProfiles: desc.supportedDeviceProfiles,
     isProductionReady: desc.availability.publicPublish === 'ready',
     description: desc.description,
     allowedImports: desc.allowedImports,
@@ -661,10 +663,10 @@ export function getGameTemplate(options: {
 
   const profile = resolveDeviceProfile(options.deviceProfile);
   const deviceProfile = profile.id;
-  // The maintained starter sources still target the 1000 geometry and inputs.
-  // Fail closed rather than hand an agent an incompatible starter for a new device.
-  if (profile.id !== V2_DEVICE_1000.id || profile.revision !== V2_DEVICE_1000.revision) {
-    throw new Error('No maintained starter template for this device revision');
+  // Device compatibility is declared beside the engine template, not inferred from engine family.
+  // Fail closed rather than hand an agent an incompatible starter for a profile without a runtime path.
+  if (!desc.supportedDeviceProfiles.includes(profile.id)) {
+    throw new Error(`No maintained ${desc.name} starter/runtime output path for device profile "${profile.id}"`);
   }
   const output = describeDeviceOutput(profile);
   const gameId = options.gameId || '00000000-0000-4000-8000-000000000001';

@@ -43,6 +43,8 @@ export interface EngineDescriptor {
   readonly status: EngineStatus;
   readonly runtimeKind: EngineRuntimeKind;
   readonly availability: EngineAvailabilityMatrix;
+  /** Device profiles with a maintained starter and matching runtime output path. */
+  readonly supportedDeviceProfiles: readonly string[];
   readonly description: string;
   readonly entrypointExtensions: readonly string[];
   readonly allowedImports: readonly string[];
@@ -68,6 +70,7 @@ export const ENGINE_REGISTRY: Readonly<Record<EngineId, EngineDescriptor>> = Obj
     status: 'experimental',
     runtimeKind: 'game-framework',
     availability: Object.freeze({template: 'ready', privateBuild: 'ready', ownerPreview: 'blocked', publicPublish: 'blocked'}),
+    supportedDeviceProfiles: ['slopboy-1000'] as const,
     description: 'Lightweight 2D arcade and action engine for accessible game creation',
     entrypointExtensions: ['.ts', '.js', '.mjs'] as const,
     allowedImports: ['kaplay', '@slopboy/sdk'] as const,
@@ -89,6 +92,7 @@ export const ENGINE_REGISTRY: Readonly<Record<EngineId, EngineDescriptor>> = Obj
     status: 'planned',
     runtimeKind: 'game-framework',
     availability: Object.freeze({template: 'planned', privateBuild: 'planned', ownerPreview: 'planned', publicPublish: 'blocked'}),
+    supportedDeviceProfiles: [] as const,
     description: 'Comprehensive 2D engine with physics, tilemaps, particle systems, and scenes',
     entrypointExtensions: ['.ts', '.js'] as const,
     allowedImports: ['phaser', '@slopboy/sdk'] as const,
@@ -110,6 +114,7 @@ export const ENGINE_REGISTRY: Readonly<Record<EngineId, EngineDescriptor>> = Obj
     status: 'planned',
     runtimeKind: 'renderer',
     availability: Object.freeze({template: 'planned', privateBuild: 'planned', ownerPreview: 'planned', publicPublish: 'blocked'}),
+    supportedDeviceProfiles: [] as const,
     description: 'High-performance 2D rendering library requiring custom gameplay kit',
     entrypointExtensions: ['.ts', '.js'] as const,
     allowedImports: ['pixi.js', '@slopboy/sdk'] as const,
@@ -131,6 +136,7 @@ export const ENGINE_REGISTRY: Readonly<Record<EngineId, EngineDescriptor>> = Obj
     status: 'compatibility',
     runtimeKind: 'legacy-runtime',
     availability: Object.freeze({template: 'legacy-only', privateBuild: 'legacy-only', ownerPreview: 'legacy-only', publicPublish: 'legacy-only'}),
+    supportedDeviceProfiles: ['slopboy-1000'] as const,
     description: 'Curated pixel-drawing runtime preserving original three games and guest saves',
     entrypointExtensions: ['.ts', '.js'] as const,
     allowedImports: ['@slopboy/sdk'] as const,
