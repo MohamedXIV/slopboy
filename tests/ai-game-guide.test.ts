@@ -28,6 +28,11 @@ test('an ordinary game idea is sufficient: Genre and difficulty stay optional', 
   assert.match(prompt, /complete src\/game\.ts in a copyable code block/);
   assert.match(prompt, /Do not claim a link has auto-imported/);
   assert.throws(() => buildLaunchPrompt({idea:'  '}, GUIDE_URL), /describe your game idea/);
+  const pocketPrompt = buildLaunchPrompt({idea:'Square-screen puzzle',deviceProfile:'slopboy-pocket'}, GUIDE_URL);
+  assert.match(pocketPrompt, /slopboy-pocket/);
+  assert.match(pocketPrompt, /128 × 128/);
+  assert.match(pocketPrompt, /16 indexed colors/);
+  assert.match(pocketPrompt, /deviceProfile "slopboy-pocket"/);
 });
 
 test('Genre guides the prompt when selected without hard-binding an engine', () => {
@@ -85,6 +90,10 @@ test('versioned Markdown and JSON mirror the canonical V2 device and engine regi
     assert.equal(engine.adapterProtocol, canonical.adapterProtocol);
     assert.deepEqual(engine.allowedImports, canonical.allowedImports);
   }
+  const pocketContract = getGameGuideContract('slopboy-pocket');
+  assert.equal(pocketContract.device.id, 'slopboy-pocket');
+  assert.deepEqual(pocketContract.device.display, {width:128,height:128,indexedColors:16});
+  assert.match(getGameGuideMarkdown('slopboy-pocket'), /Target device: slopboy-pocket/);
   const md = await getMarkdown();
   assert.equal(md.headers.get('content-type'), 'text/markdown; charset=utf-8');
   assert.equal(md.headers.get('x-content-type-options'), 'nosniff');
@@ -105,9 +114,13 @@ test('versioned Markdown and JSON mirror the canonical V2 device and engine regi
   assert.match(markdown, /save as a new private revision/);
   assert.match(markdown, /do not invent a prefilled Slopboy import URL/i);
   assert.doesNotMatch(markdown, /64 KiB|8 KiB|512 KiB|4 audio voices/i);
+  const pocketMd = await getMarkdown(new Request('https://preview.example.test/ai/game-guide/v1.md?deviceProfile=slopboy-pocket'));
+  assert.match(await pocketMd.text(), /Target device: slopboy-pocket/);
   const json = await getJson();
   assert.match(json.headers.get('content-type') || '', /application\/json/);
   assert.deepEqual(await json.json(), contract);
+  const pocketJson = await getJson(new Request('https://preview.example.test/ai/game-guide/v1.json?deviceProfile=slopboy-pocket'));
+  assert.equal((await pocketJson.json()).device.id, 'slopboy-pocket');
 });
 
 test('llms.txt points only to public documentation and never advertises ready uploads', async () => {
