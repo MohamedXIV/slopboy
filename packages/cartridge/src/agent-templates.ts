@@ -743,50 +743,69 @@ export function getGameTemplate(options: {
 export function getAgentCodingInstructions(engineId?: EngineId, deviceProfile?: string): string {
   const profile = resolveDeviceProfile(deviceProfile);
   const output = describeDeviceOutput(profile);
-  const engineText = engineId
-    ? `Target Engine: ${engineId} (pinned version: ${ENGINE_REGISTRY[engineId]?.version || 'pinned'}).`
-    : 'Target Engines: kaplay (3001.0.19) or pixel-v1 (0.1.0).';
+  const selectedEngine = ENGINE_REGISTRY[engineId || 'kaplay'];
+  const engineText = `Target Engine: ${selectedEngine.name} (${selectedEngine.version}); runtime kind: ${selectedEngine.runtimeKind}; status: ${selectedEngine.status}.`;
+  const allowedImports = selectedEngine.allowedImports.map(name => `'${name}'`).join(', ');
+  const engineReadiness = [
+    `Template: ${selectedEngine.availability.template}`,
+    `Private build: ${selectedEngine.availability.privateBuild}`,
+    `Owner preview: ${selectedEngine.availability.ownerPreview}`,
+    `Public publish: ${selectedEngine.availability.publicPublish}`,
+    `Supported device profiles: ${selectedEngine.supportedDeviceProfiles.join(', ') || 'none'}`,
+  ].join('; ');
+  const audioGuidance = selectedEngine.id === 'kaplay'
+    ? `## Built-In Hybrid Sound Bank & Procedural Audio
+
+For KAPLAY cartridges, the host may provide \`host?.audio\` inside the sandbox:
+- \`host?.audio?.playSfx(id, { gain?, pitch? })\`: plays one of the named effects. Bounds: \`gain\` in \`(0, 0.5]\`, \`pitch\` in \`[0.5, 2.0]\`.
+- \`host?.audio?.playTone({ freq, durationMs, wave?, gain? })\`: plays a procedural note using \`square\`, \`triangle\`, \`sine\`, or \`sawtooth\`.
+
+Available Sound Bank IDs (28):
+${describeSoundBankForGuide()}`
+    : '## Audio\n\nAudio is adapter-specific. Do not assume the KAPLAY host audio bridge exists for this engine; use only audio APIs documented by its maintained adapter.';
+  const creativeGuidance = selectedEngine.id === 'kaplay'
+    ? `- **Game feel:** Use documented KAPLAY APIs for a clear title → play → pause → win/loss flow, clamped delta time, edge-triggered input, readable feedback and restart.`
+    : '- **Game feel:** Follow the selected adapter documentation for scene flow, timing, input edges, effects and cleanup. Do not copy KAPLAY APIs into another engine.';
+  const paletteGuidance = output.colors === 4
+    ? 'Use the four indexed shades to establish a clear hierarchy; palette cosmetics do not increase the number of available colors.'
+    : `Use the device's ${output.colors} indexed colors deliberately; palette cosmetics do not increase the number of available colors.`;
 
   return `
 # Slopboy Game Creation Instructions for AI Coding Agents
 
 ${engineText}
+Readiness: ${engineReadiness}
+Do not author with this engine unless its template availability is ready (or the user explicitly requests a legacy compatibility lane).
 
 ## Virtual Console Hardware Specification (Hard Boundaries)
-1. Logical Display: ${output.width} x ${output.height} pixels strictly. Aspect ratio ${output.aspectRatio}.
-2. Palette: ${output.colors} indexed colors only. Use the host's palette mapping; cosmetic palettes do not change the number of available colors.
+1. Logical Display: ${output.width} x ${output.height} pixels. Aspect ratio ${output.aspectRatio}.
+2. Palette: ${output.colors} indexed colors. ${paletteGuidance}
 3. Physical Controls: ${profile.inputs.join(', ')}.
 
 ## Strict Security & Sandbox Rules (Non-Negotiable)
-- NO DOM access: 'window', 'document', and DOM element creation are strictly forbidden.
-- NO Network access: 'fetch', 'XMLHttpRequest', 'WebSocket' are strictly forbidden. Games are offline-first.
-- NO Remote imports: All code must be in local files. Do not import from 'https://...' or external CDNs.
-- NO Arbitrary packages: Only approved engine imports ('kaplay', '@slopboy/sdk', 'phaser', 'pixi.js') are allowed.
-- NO Dynamic code evaluation: 'eval()' and 'Function()' constructors are forbidden.
-- Persistence: Use the Host Storage API ('hostContext.storage.save(json)' / 'hostContext.storage.load()'). Never use 'localStorage'.
+- NO DOM access: 'window', 'document', and DOM element creation are forbidden.
+- NO Network access: 'fetch', 'XMLHttpRequest', 'WebSocket' are forbidden. Games are offline-first.
+- NO Remote imports: no URL imports or external CDNs.
+- NO Arbitrary packages: only the selected engine's exact imports are allowed: ${allowedImports}.
+- NO Dynamic code evaluation: 'eval', 'Function' constructors and dynamic imports are forbidden.
+- Persistence: use only the documented host storage contract supported by this adapter. Never use browser storage directly.
 
-## Built-In Hybrid Sound Bank & Procedural Audio
-For KAPLAY cartridges, the host provides \`host?.audio\` inside the sandbox without relaxing CSP:
-- \`host?.audio?.playSfx(id, { gain?, pitch? })\`: plays a rich multi-layer sound effect (hybrid CC0 sample + Web Audio synth fallback). Bounds: \`gain\` in \`(0, 0.5]\`, \`pitch\` in \`[0.5, 2.0]\` (great for combo scaling like \`pitch: 0.9 + combo * 0.1\`).
-- \`host?.audio?.playTone({ freq, durationMs, wave?, gain? })\`: plays a custom procedural note (\`wave\`: \`'square' | 'triangle' | 'sine' | 'sawtooth'\`) for melodies, arpeggios, or ambient motifs.
+${audioGuidance}
 
-Available Sound Bank IDs (28):
-${describeSoundBankForGuide()}
-
-## Creative Freedom & Craft Suggestions (Inspiration, Not Rigid Rules)
-Slopboy is an imaginary handheld — treat the ${output.width}x${output.height} screen and ${output.colors}-shade palette as a creative canvas, not a rigid formula:
-- **Invent freely:** Mix genres, build quirky toys, atmospheric micro-adventures, stealth puzzles, rhythm challenges, or fast arcade loops. You do not have to follow one fixed template as long as the controls feel clear on the 8 buttons.
-- **Play with the 4 shades:** A reliable default is Shade 0 for open space, Shade 1 for subtle background depth, Shade 2 for platforms/hazards, and Shade 3 (ink) for the hero and HUD — or flip the script with dark-mode caves, dramatic silhouettes, bold typography, or procedural dithering.
-- **Game feel ("juice"):** Consider a clean \`title -> playing -> paused (START) -> gameover/win\` flow with instant restart, clamped \`dt\` (\`Math.min(k.dt(), 0.05)\`), edge-triggered button checks, and tactile touches like coyote time, brief hit-stop, subtle \`k.shake()\`, pixel particle bursts, or pitch-scaled combos when they fit the mood.
+## Creative Freedom & Craft Suggestions
+Slopboy is an imaginary handheld. Treat the ${output.width}x${output.height} screen and ${output.colors}-color indexed output as the creative canvas, while respecting the exact profile and controls.
+- Invent original mechanics and clear game loops; genre is optional.
+- Keep important objects and text readable at the target logical resolution.
+${creativeGuidance}
 
 ## Save capabilities and persistence
 ${SAVE_AUTHORING_GUIDELINES.map(line=>'- '+line).join('\n')}
 
 ## Development Guidelines
-- Always export a default game setup function or GameModule.
-- Keep game logic responsive to the host lifecycle. No fixed simulation tick is required.
-- Generate art and audio procedurally in source with documented host/engine APIs. Leave the game silent if the adapter has no supported audio API. Use no media files or embedded samples.
-- All visuals must fit within the ${output.width}x${output.height} viewport.
+- Use the maintained starter and documented lifecycle for the selected engine.
+- Keep game logic responsive to host lifecycle and dispose all engine resources on shutdown.
+- Generate visuals and audio procedurally unless the selected adapter explicitly supports approved local assets.
+- All visuals must fit within the ${output.width}x${output.height} logical viewport.
 `.trim();
 }
 

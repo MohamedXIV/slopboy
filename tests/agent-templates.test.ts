@@ -81,6 +81,21 @@ test('getEngineCapabilities reports allowed imports, forbidden APIs, and hardwar
   }, /Unknown engineId/);
 });
 
+test('agent instructions scope imports, audio and palette guidance to the selected engine and device', () => {
+  const kaplay = getAgentCodingInstructions('kaplay', 'slopboy-1000');
+  assert.match(kaplay, /only the selected engine's exact imports/i);
+  assert.match(kaplay, /'kaplay', '@slopboy\/sdk'/);
+  assert.doesNotMatch(kaplay, /'phaser'|'pixi\.js'/);
+  assert.match(kaplay, /160 x 144 pixels/);
+  assert.match(kaplay, /four indexed shades/);
+
+  const planned = getAgentCodingInstructions('phaser', 'slopboy-wide');
+  assert.match(planned, /Template: planned/);
+  assert.match(planned, /Supported device profiles: none/);
+  assert.match(planned, /do not assume the KAPLAY host audio bridge/i);
+  assert.match(planned, /240 x 160 pixels/);
+});
+
 test('recommendEngine provides genre-based recommendations and alternatives', () => {
   const arcade = recommendEngine('fast 2D action arcade game with collecting items');
   assert.equal(arcade.recommendedEngine, 'kaplay');
