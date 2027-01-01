@@ -187,7 +187,7 @@ export function buildPrivateSourceBundle(input: unknown): PrivateSourceBuildResu
   }
 
   // Defense-in-depth: re-scan transpiled JavaScript against KAPLAY security rules.
-  const postScanErrors = scanSourceDiagnostics(compiledJs, ENGINE_REGISTRY.kaplay, 'dist/game.js')
+  const postScanErrors = scanSourceDiagnostics(transpiledJs, ENGINE_REGISTRY.kaplay, 'dist/game.js')
     .filter(item => item.severity === 'error')
     .slice(0, 20);
   if (postScanErrors.length > 0) {
