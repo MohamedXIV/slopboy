@@ -11,6 +11,19 @@
 
 export type EngineId = 'kaplay' | 'phaser' | 'pixi' | 'pixel-v1';
 export type EngineStatus = 'approved' | 'experimental' | 'planned' | 'compatibility';
+export type EngineRuntimeKind = 'game-framework' | 'renderer' | 'legacy-runtime';
+export type EngineAvailability = 'ready' | 'experimental' | 'planned' | 'blocked' | 'legacy-only';
+
+export interface EngineAvailabilityMatrix {
+  /** A version-pinned AI/manual starter can be generated for new projects. */
+  readonly template: EngineAvailability;
+  /** Source can pass the deterministic private build pipeline. */
+  readonly privateBuild: EngineAvailability;
+  /** The owner sandbox can boot the exact built artifact. */
+  readonly ownerPreview: EngineAvailability;
+  /** Public distribution has passed all independent release gates. */
+  readonly publicPublish: EngineAvailability;
+}
 
 export interface EngineCapabilities {
   readonly renderer: 'webgl' | 'webgl2' | 'canvas2d';
@@ -28,6 +41,8 @@ export interface EngineDescriptor {
   readonly version: string;
   readonly adapterProtocol: number;
   readonly status: EngineStatus;
+  readonly runtimeKind: EngineRuntimeKind;
+  readonly availability: EngineAvailabilityMatrix;
   readonly description: string;
   readonly entrypointExtensions: readonly string[];
   readonly allowedImports: readonly string[];
@@ -51,6 +66,8 @@ export const ENGINE_REGISTRY: Readonly<Record<EngineId, EngineDescriptor>> = Obj
     version: '3001.0.19',
     adapterProtocol: 1,
     status: 'experimental',
+    runtimeKind: 'game-framework',
+    availability: Object.freeze({template: 'ready', privateBuild: 'ready', ownerPreview: 'blocked', publicPublish: 'blocked'}),
     description: 'Lightweight 2D arcade and action engine for accessible game creation',
     entrypointExtensions: ['.ts', '.js', '.mjs'] as const,
     allowedImports: ['kaplay', '@slopboy/sdk'] as const,
@@ -70,6 +87,8 @@ export const ENGINE_REGISTRY: Readonly<Record<EngineId, EngineDescriptor>> = Obj
     version: '4.2.1',
     adapterProtocol: 1,
     status: 'planned',
+    runtimeKind: 'game-framework',
+    availability: Object.freeze({template: 'planned', privateBuild: 'planned', ownerPreview: 'planned', publicPublish: 'blocked'}),
     description: 'Comprehensive 2D engine with physics, tilemaps, particle systems, and scenes',
     entrypointExtensions: ['.ts', '.js'] as const,
     allowedImports: ['phaser', '@slopboy/sdk'] as const,
@@ -89,6 +108,8 @@ export const ENGINE_REGISTRY: Readonly<Record<EngineId, EngineDescriptor>> = Obj
     version: '8.21.0',
     adapterProtocol: 1,
     status: 'planned',
+    runtimeKind: 'renderer',
+    availability: Object.freeze({template: 'planned', privateBuild: 'planned', ownerPreview: 'planned', publicPublish: 'blocked'}),
     description: 'High-performance 2D rendering library requiring custom gameplay kit',
     entrypointExtensions: ['.ts', '.js'] as const,
     allowedImports: ['pixi.js', '@slopboy/sdk'] as const,
@@ -108,6 +129,8 @@ export const ENGINE_REGISTRY: Readonly<Record<EngineId, EngineDescriptor>> = Obj
     version: '0.1.0',
     adapterProtocol: 1,
     status: 'compatibility',
+    runtimeKind: 'legacy-runtime',
+    availability: Object.freeze({template: 'legacy-only', privateBuild: 'legacy-only', ownerPreview: 'legacy-only', publicPublish: 'legacy-only'}),
     description: 'Curated pixel-drawing runtime preserving original three games and guest saves',
     entrypointExtensions: ['.ts', '.js'] as const,
     allowedImports: ['@slopboy/sdk'] as const,
@@ -158,6 +181,9 @@ export function validateEngineSelection(engine: {
     );
   }
   const desc = ENGINE_REGISTRY[engine.id as EngineId];
+  if (desc.status === 'planned') {
+    throw new EngineRegistryError('ENGINE_NOT_READY', `Engine "${engine.id}" is registered but its adapter is not ready for cartridge authoring`);
+  }
   if (engine.version !== desc.version) {
     throw new EngineRegistryError(
       'ENGINE_VERSION_MISMATCH',

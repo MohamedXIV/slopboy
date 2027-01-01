@@ -70,6 +70,8 @@ export interface SupportedEngineInfo {
   readonly version: string;
   readonly adapterProtocol: number;
   readonly status: EngineStatus;
+  readonly availability: EngineDescriptor['availability'];
+  readonly runtimeKind: EngineDescriptor['runtimeKind'];
   readonly isProductionReady: boolean;
   readonly description: string;
   readonly allowedImports: readonly string[];
@@ -518,73 +520,48 @@ export default async function createPixiGame(canvas: HTMLCanvasElement) {
  */
 export function recommendEngine(promptOrGenre: string): EngineRecommendation {
   const text = (promptOrGenre || '').toLowerCase();
+  const futureEngineNote = 'Phaser 4 is registered for this kind of game but remains planned; it is not an executable cartridge target yet.';
 
   if (text.includes('physics') || text.includes('tilemap') || text.includes('rpg') || text.includes('scene')) {
     return {
-      recommendedEngine: 'phaser',
-      engineName: 'Phaser 4',
-      rationale: 'Phaser 4 is planned for complex 2D systems with physics, tilemaps, particle systems, and multiple scenes.',
+      recommendedEngine: 'kaplay',
+      engineName: 'KAPLAY',
+      rationale: `KAPLAY is the only current game-framework starter. Keep the first playable scope focused; ${futureEngineNote}`,
       alternatives: [
-        {
-          engineId: 'kaplay',
-          engineName: 'KAPLAY',
-          rationale: 'Available now as experimental candidate; great for lightweight arcade and platformers.',
-        },
-        {
-          engineId: 'pixel-v1',
-          engineName: 'Pixel V1',
-          rationale: 'Compatibility runtime for minimal direct pixel drawing.',
-        },
+        {engineId: 'phaser', engineName: 'Phaser 4', rationale: futureEngineNote},
       ],
     };
   }
 
   if (text.includes('shader') || text.includes('render') || text.includes('custom visual')) {
     return {
-      recommendedEngine: 'pixi',
-      engineName: 'PixiJS 8',
-      rationale: 'PixiJS 8 specializes in high-performance WebGL2 rendering and custom shaders (requires custom gameplay kit).',
+      recommendedEngine: 'kaplay',
+      engineName: 'KAPLAY',
+      rationale: 'No graphics-only renderer adapter is ready yet. Use KAPLAY for a focused 2D visual prototype; PixiJS remains planned and needs a Slopboy gameplay kit.',
       alternatives: [
-        {
-          engineId: 'kaplay',
-          engineName: 'KAPLAY',
-          rationale: 'Recommended for rapid game logic and accessible controls.',
-        },
+        {engineId: 'pixi', engineName: 'PixiJS 8', rationale: 'Planned renderer only; not available for cartridge authoring or preview.'},
       ],
     };
   }
 
   if (text.includes('minimal') || text.includes('retro direct') || text.includes('procedural pixel')) {
     return {
-      recommendedEngine: 'pixel-v1',
-      engineName: 'Slopboy Pixel V1 Runtime',
-      rationale: 'Pixel-V1 provides direct 2D canvas pixel-drawing functions with zero external engine overhead.',
+      recommendedEngine: 'kaplay',
+      engineName: 'KAPLAY',
+      rationale: 'KAPLAY is the current authoring candidate. Pixel V1 is a legacy compatibility runtime, not the default for new games.',
       alternatives: [
-        {
-          engineId: 'kaplay',
-          engineName: 'KAPLAY',
-          rationale: 'Recommended if you need sprite rotation, scaling, or richer audio.',
-        },
+        {engineId: 'pixel-v1', engineName: 'Pixel V1', rationale: 'Legacy compatibility only; use for existing curated projects.'},
       ],
     };
   }
 
-  // Default recommendation: KAPLAY for arcade, action, puzzles
   return {
     recommendedEngine: 'kaplay',
     engineName: 'KAPLAY',
-    rationale: 'KAPLAY 3001.0.19 is the first candidate engine adapter, ideal for accessible arcade games, action, and puzzles.',
+    rationale: 'KAPLAY is the current version-pinned authoring template for compact 2D games. Owner preview remains blocked until its module-linking and runtime acceptance gates pass.',
     alternatives: [
-      {
-        engineId: 'pixel-v1',
-        engineName: 'Pixel V1',
-        rationale: 'For minimal retro pixel drawing with zero external engine overhead.',
-      },
-      {
-        engineId: 'phaser',
-        engineName: 'Phaser 4',
-        rationale: 'Planned for large physics, tilemaps, and complex scenes.',
-      },
+      {engineId: 'phaser', engineName: 'Phaser 4', rationale: futureEngineNote},
+      {engineId: 'pixel-v1', engineName: 'Pixel V1', rationale: 'Legacy compatibility only; not a new-project default.'},
     ],
   };
 }
@@ -612,7 +589,9 @@ export function listSupportedEngines(options?: { deviceProfile?: string }): read
     version: desc.version,
     adapterProtocol: desc.adapterProtocol,
     status: desc.status,
-    isProductionReady: desc.status === 'approved', // None currently approved for unvetted public execution
+    availability: desc.availability,
+    runtimeKind: desc.runtimeKind,
+    isProductionReady: desc.availability.publicPublish === 'ready',
     description: desc.description,
     allowedImports: desc.allowedImports,
     entrypointExtensions: desc.entrypointExtensions,

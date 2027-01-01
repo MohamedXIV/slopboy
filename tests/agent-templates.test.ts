@@ -29,7 +29,10 @@ test('listSupportedEngines returns all registered engines with pinned versions a
   assert.ok(kaplay);
   assert.equal(kaplay.version, '3001.0.19');
   assert.equal(kaplay.status, 'experimental');
-  assert.equal(kaplay.isProductionReady, false, 'Experimental engines must not be marked production-ready');
+  assert.equal(kaplay.availability.template, 'ready');
+  assert.equal(kaplay.availability.privateBuild, 'ready');
+  assert.equal(kaplay.availability.ownerPreview, 'blocked');
+  assert.equal(kaplay.isProductionReady, false, 'Private authoring readiness must not imply public release approval');
   assert.equal(kaplay.deviceOutput.width, 160);
   assert.equal(kaplay.deviceOutput.height, 144);
   assert.equal(kaplay.deviceOutput.colors, 4);
@@ -45,11 +48,14 @@ test('listSupportedEngines returns all registered engines with pinned versions a
   assert.ok(phaser);
   assert.equal(phaser.version, '4.2.1');
   assert.equal(phaser.status, 'planned');
+  assert.equal(phaser.availability.template, 'planned');
 
   const pixi = engines.find(e => e.id === 'pixi');
   assert.ok(pixi);
   assert.equal(pixi.version, '8.21.0');
   assert.equal(pixi.status, 'planned');
+  assert.equal(pixi.runtimeKind, 'renderer');
+  assert.equal(pixi.availability.ownerPreview, 'planned');
 });
 
 test('getEngineCapabilities reports allowed imports, forbidden APIs, and hardware buttons', () => {
@@ -79,13 +85,20 @@ test('recommendEngine provides genre-based recommendations and alternatives', ()
   assert.ok(arcade.alternatives.some(a => a.engineId === 'pixel-v1'));
 
   const physics = recommendEngine('large RPG with complex tilemaps, physics, and multiple scenes');
-  assert.equal(physics.recommendedEngine, 'phaser');
+  assert.equal(physics.recommendedEngine, 'kaplay', 'planned Phaser must not be selected as executable');
+  assert.ok(physics.alternatives.some(a => a.engineId === 'phaser' && /planned/i.test(a.rationale)));
 
   const shader = recommendEngine('custom visual demo with WebGL shaders and filters');
-  assert.equal(shader.recommendedEngine, 'pixi');
+  assert.equal(shader.recommendedEngine, 'kaplay', 'planned PixiJS must not be selected as executable');
+  assert.ok(shader.alternatives.some(a => a.engineId === 'pixi' && /planned/i.test(a.rationale)));
 
   const minimal = recommendEngine('minimal retro procedural pixel art grid');
-  assert.equal(minimal.recommendedEngine, 'pixel-v1');
+  assert.equal(minimal.recommendedEngine, 'kaplay', 'Pixel V1 is a legacy compatibility lane');
+});
+
+test('planned frameworks are discoverable but rejected by manifest authoring validation', () => {
+  assert.throws(() => getGameTemplate({engineId: 'phaser'}), /ENGINE_NOT_READY|not ready/i);
+  assert.throws(() => getGameTemplate({engineId: 'pixi'}), /ENGINE_NOT_READY|not ready/i);
 });
 
 test('getGameTemplate generates valid, typed, and packable KAPLAY cartridge starter', () => {

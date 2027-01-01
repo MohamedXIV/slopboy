@@ -108,7 +108,7 @@ export default function AIGameBuilder() {
         <p className="sb-ai-status" role="status" aria-live="polite">{status}</p>
       )}
     </div>
-    <aside className="sb-ai-device" aria-label="Target device">
+    <aside className="sb-ai-device" aria-label="Target device and engine readiness">
       <div className="sb-ai-device-top"><span>TARGET DEVICE</span><span className="sb-ai-active">● GEN 01 · ACTIVE</span></div>
       <div className="sb-ai-device-screen">
         <span className="sb-ai-device-brand">SLOPBOY <small>1000</small></span>
@@ -116,8 +116,8 @@ export default function AIGameBuilder() {
         <small>160 × 144 · 4 INDEXED COLORS</small>
       </div>
       <div className="sb-ai-device-controls"><span>↑ ↓ ← →</span><span>A · B</span><span>START · SELECT</span></div>
-      <p>One pocket-sized screen, lots of possibilities. The AI gets the real controls and display limits for Slopboy 1000 automatically.</p>
-      <div className="sb-ai-device-caution">KAPLAY is experimental. Generating code does not make a playable game or publish it to friends.</div>
+      <p>Current manual authoring target: Slopboy 1000. Other hardware profiles are defined in the platform registry, but their authoring templates and runtime output paths are not enabled yet.</p>
+      <div className="sb-ai-device-caution">KAPLAY source templates are available, but owner preview is currently blocked while the sandbox module-linking/runtime gate is repaired. Phaser 4 and PixiJS are registered as planned, not selectable engines.</div>
     </aside>
     <div className="sb-ai-privacy">No account or OAuth required to prepare a prompt. Clicking an AI button sends your idea to that service; nothing is submitted to Slopboy.</div>
   </section>;
