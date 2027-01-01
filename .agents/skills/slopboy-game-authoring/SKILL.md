@@ -20,7 +20,7 @@ Before generating or changing a Slopboy game:
 
 ## Current readiness
 
-- KAPLAY 3001.0.19: starter/private build available; owner preview blocked pending module-linking/runtime work; public publish blocked.
+- KAPLAY 3001.0.19: maintained starter templates and private build available for all four registered profiles; static local-module linker implemented; owner preview remains gated pending real-browser acceptance; public publish blocked.
 - Phaser 4.2.1: planned.
 - PixiJS 8.21.0: planned renderer; gameplay kit required.
 - pixel-v1: legacy compatibility only.
