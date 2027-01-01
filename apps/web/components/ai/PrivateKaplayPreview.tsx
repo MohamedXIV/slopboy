@@ -112,7 +112,9 @@ export default function PrivateKaplayPreview({
 
   const paint = useCallback((pixels: Uint8Array) => {
     const ctx = canvasRef.current?.getContext('2d', {alpha: false});
-    const selectedPalette = activePalettes.find((item) => item.id === paletteRef.current) ?? activePalettes[0];
+    const selectedPalette = activePalettes.find((item) => item.id === paletteRef.current)
+      ?? activePalettes.find((item) => item.id === activeShowcase?.defaultPaletteId)
+      ?? activePalettes[0];
     if (!ctx || !selectedPalette) return;
     ctx.imageSmoothingEnabled = false;
     ctx.putImageData(
@@ -125,7 +127,7 @@ export default function PrivateKaplayPreview({
       0,
       0,
     );
-  }, [activeHardware, activePalettes]);
+  }, [activeHardware, activePalettes, activeShowcase]);
 
   useEffect(() => {
     paletteRef.current = palette;
