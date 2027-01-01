@@ -147,7 +147,8 @@ test('getGameTemplate generates valid, typed, and packable KAPLAY cartridge star
   assert.equal(manifest.title, 'Star Gem Collector');
   assert.equal(engine.id, 'kaplay');
   assert.equal(hardware.display.width, 160);
-  assert.throws(() => validateManifestV2({...tpl.manifest, deviceProfile: 'slopboy-pocket'}), /DEVICE_ENGINE_INCOMPATIBLE/);
+  const pocketManifest = validateManifestV2({...tpl.manifest, deviceProfile: 'slopboy-pocket'});
+  assert.equal(pocketManifest.hardware.id, 'slopboy-pocket', 'KAPLAY runtime supports Pocket even though its AI starter template is still 1000-only');
 
   // Validate AST source rules
   validateCartridgeSource(tpl.files['src/game.ts'], engine);

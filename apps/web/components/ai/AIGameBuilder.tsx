@@ -118,7 +118,7 @@ export default function AIGameBuilder() {
         <small>160 × 144 · 4 INDEXED COLORS</small>
       </div>
       <div className="sb-ai-device-controls"><span>↑ ↓ ← →</span><span>A · B</span><span>START · SELECT</span></div>
-      <p>Current manual authoring target: Slopboy 1000. Other hardware profiles are defined in the platform registry, but their authoring templates and runtime output paths are not enabled yet.</p>
+      <p>Current AI authoring template target: Slopboy 1000. The KAPLAY runtime output path supports all four registered device profiles and curated games already exercise them; additional AI starter templates are still pending.</p>
       <div className="sb-ai-device-caution">KAPLAY source templates are available, but owner preview is currently blocked while the sandbox module-linking/runtime gate is repaired. Phaser 4 and PixiJS are registered as planned, not selectable engines.</div>
       <div className="mt-4 space-y-2" aria-label="Registered device profiles">
         <p className="text-[11px] font-semibold tracking-wider text-muted">DEVICE PROFILE CATALOG</p>
@@ -126,7 +126,7 @@ export default function AIGameBuilder() {
           <div key={profile.id} className="flex items-center justify-between gap-3 rounded-md border border-separator px-3 py-2 text-xs">
             <span>{profile.id} · {profile.display.width}×{profile.display.height} · {profile.display.indexedColors} colors</span>
             <span className={ENGINE_REGISTRY.kaplay.templateDeviceProfiles.includes(profile.id) ? 'text-success' : 'text-muted'}>
-              {ENGINE_REGISTRY.kaplay.supportedDeviceProfiles.includes(profile.id) ? 'Authoring target' : 'Template pending'}
+              {ENGINE_REGISTRY.kaplay.templateDeviceProfiles.includes(profile.id) ? 'Authoring target' : 'Runtime compatible · template pending'}
             </span>
           </div>
         ))}
