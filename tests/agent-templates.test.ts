@@ -126,7 +126,7 @@ test('recommendEngine provides genre-based recommendations and alternatives', ()
 test('planned frameworks are discoverable but rejected by template generation', () => {
   assert.throws(() => getGameTemplate({engineId: 'phaser'}), /ENGINE_NOT_READY|not ready/i);
   assert.throws(() => getGameTemplate({engineId: 'pixi'}), /ENGINE_NOT_READY|not ready/i);
-  assert.throws(() => getGameTemplate({engineId: 'kaplay', deviceProfile: 'slopboy-pocket'}), /No maintained KAPLAY starter\/runtime output path/);
+  assert.throws(() => getGameTemplate({engineId: 'kaplay', deviceProfile: 'slopboy-pocket'}), /No maintained KAPLAY starter template/);
 });
 
 test('getGameTemplate generates valid, typed, and packable KAPLAY cartridge starter', () => {
@@ -332,8 +332,8 @@ export default function setup() {}
 
 test('getAgentCodingInstructions provides concise instructions with hardware, sound bank, creative guidance, and security rules', () => {
   const instructions = getAgentCodingInstructions('kaplay');
-  assert.ok(instructions.includes('160 x 144 pixels strictly'));
-  assert.ok(instructions.includes('4 indexed colors only'));
+  assert.ok(instructions.includes('Logical Display: 160 x 144 pixels'));
+  assert.ok(instructions.includes('Palette: 4 indexed colors'));
   assert.ok(instructions.includes('NO DOM access'));
   assert.ok(instructions.includes('NO Network access'));
   assert.ok(instructions.includes('Persistence'));

@@ -24,7 +24,7 @@ test('an ordinary game idea is sufficient: Genre and difficulty stay optional', 
   assert.doesNotMatch(prompt, /Optional challenge preference:/);
   assert.ok(prompt.includes(GUIDE_URL));
   assert.ok(prompt.includes(new URL("/import", GUIDE_URL).href));
-  assert.match(prompt, /playSfx/);
+  assert.doesNotMatch(prompt, /playSfx/, 'Engine APIs live in the linked canonical guide, not duplicated in the launch prompt.');
   assert.match(prompt, /complete src\/game\.ts in a copyable code block/);
   assert.match(prompt, /Do not claim a link has auto-imported/);
   assert.throws(() => buildLaunchPrompt({idea:'  '}, GUIDE_URL), /describe your game idea/);
