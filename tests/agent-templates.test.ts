@@ -33,7 +33,7 @@ test('listSupportedEngines returns all registered engines with pinned versions a
   assert.equal(kaplay.availability.privateBuild, 'ready');
   assert.equal(kaplay.availability.ownerPreview, 'blocked');
   assert.deepEqual(kaplay.supportedDeviceProfiles, ['slopboy-1000', 'slopboy-pocket', 'slopboy-wide', 'slopboy-fold']);
-  assert.deepEqual(kaplay.templateDeviceProfiles, ['slopboy-1000']);
+  assert.deepEqual(kaplay.templateDeviceProfiles, ['slopboy-1000', 'slopboy-pocket', 'slopboy-wide', 'slopboy-fold']);
   assert.equal(kaplay.isProductionReady, false, 'Private authoring readiness must not imply public release approval');
   assert.equal(kaplay.deviceOutput.width, 160);
   assert.equal(kaplay.deviceOutput.height, 144);
@@ -92,7 +92,7 @@ test('agent instructions scope imports, audio and palette guidance to the select
   assert.match(kaplay, /four indexed shades/);
 
   const kaplayPocket = getAgentCodingInstructions('kaplay', 'slopboy-pocket');
-  assert.match(kaplayPocket, /Template for selected profile slopboy-pocket: not available/);
+  assert.match(kaplayPocket, /Template for selected profile slopboy-pocket: available/);
 
   const planned = getAgentCodingInstructions('phaser', 'slopboy-wide');
   assert.match(planned, /Template: planned/);
@@ -126,7 +126,7 @@ test('recommendEngine provides genre-based recommendations and alternatives', ()
 test('planned frameworks are discoverable but rejected by template generation', () => {
   assert.throws(() => getGameTemplate({engineId: 'phaser'}), /ENGINE_NOT_READY|not ready/i);
   assert.throws(() => getGameTemplate({engineId: 'pixi'}), /ENGINE_NOT_READY|not ready/i);
-  assert.throws(() => getGameTemplate({engineId: 'kaplay', deviceProfile: 'slopboy-pocket'}), /No maintained KAPLAY starter template/);
+  
 });
 
 test('getGameTemplate generates valid, typed, and packable KAPLAY cartridge starter', () => {
@@ -178,6 +178,29 @@ test('getGameTemplate generates valid, typed, and packable KAPLAY cartridge star
   const unpacked = unpackCartridgeV2(serialized);
   assert.equal(unpacked.manifest.title, 'Star Gem Collector');
   assert.equal(unpacked.manifest.gameId, '11111111-1111-4111-8111-111111111111');
+});
+
+test('KAPLAY starter templates match every runtime-supported device profile', () => {
+  const expected = [
+    {id:'slopboy-1000', width:160, height:144, colors:4},
+    {id:'slopboy-pocket', width:128, height:128, colors:16},
+    {id:'slopboy-wide', width:240, height:160, colors:16},
+    {id:'slopboy-fold', width:256, height:192, colors:32},
+  ] as const;
+  for (const device of expected) {
+    const tpl = getGameTemplate({engineId:'kaplay', deviceProfile:device.id});
+    const source = tpl.files['src/game.ts'];
+    assert.equal(tpl.manifest.deviceProfile, device.id);
+    assert.match(source, new RegExp(`width: ${device.width},`));
+    assert.match(source, new RegExp(`height: ${device.height},`));
+    assert.match(source, new RegExp(`Indexed Colors: ${device.colors} colors`));
+    assert.match(source, new RegExp(`k.rect\\(${device.width}, 12\\)`));
+    const {hardware} = validateManifestV2(tpl.manifest);
+    assert.equal(hardware.display.width, device.width);
+    assert.equal(hardware.display.height, device.height);
+    assert.equal(hardware.display.indexedColors, device.colors);
+    validateCartridgeSource(source, ENGINE_REGISTRY.kaplay);
+  }
 });
 
 test('getGameTemplate generates valid Pixel-V1 cartridge starter', () => {
