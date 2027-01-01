@@ -149,6 +149,8 @@ export function validateManifestV2(value: unknown): {
     }
     throw error;
   }
+  check(engine.supportedDeviceProfiles.includes(hardware.id), 'DEVICE_ENGINE_INCOMPATIBLE',
+    `Engine "${engine.id}" has no maintained template/runtime output path for device profile "${hardware.id}"`);
 
   // Entrypoint
   check(typeof value.entrypoint === 'string', 'ENTRYPOINT', 'entrypoint must be a string');

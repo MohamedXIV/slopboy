@@ -33,7 +33,7 @@ Use the registry's `availability` matrix:
 A registered engine is not necessarily selectable. A generated source file is not necessarily buildable. A successful build is not proof of sandbox safety. An owner preview is not public publishing approval.
 
 Current truth:
-- **KAPLAY 3001.0.19** — maintained starter and private source build; owner preview is blocked pending module linking/runtime acceptance; public publishing remains blocked.
+- **KAPLAY 3001.0.19** — maintained starter and private source build for `slopboy-1000` only; owner preview is blocked pending module linking/runtime acceptance; public publishing remains blocked.
 - **Phaser 4.2.1** — planned; not a valid authoring or import target yet.
 - **PixiJS 8.21.0** — planned renderer; needs a Slopboy gameplay kit and adapter.
 - **pixel-v1** — legacy compatibility only; preserve existing curated games and saves.

@@ -33,6 +33,7 @@ export function getGameGuideContract() {
       status: engine.status,
       runtimeKind: engine.runtimeKind,
       availability: engine.availability,
+      supportedDeviceProfiles: engine.supportedDeviceProfiles,
       adapterProtocol: engine.adapterProtocol,
       allowedImports: engine.allowedImports,
     })),
