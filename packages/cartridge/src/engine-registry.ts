@@ -73,7 +73,7 @@ export const ENGINE_REGISTRY: Readonly<Record<EngineId, EngineDescriptor>> = Obj
     runtimeKind: 'game-framework',
     availability: Object.freeze({template: 'ready', privateBuild: 'ready', ownerPreview: 'blocked', publicPublish: 'blocked'}),
     supportedDeviceProfiles: ['slopboy-1000', 'slopboy-pocket', 'slopboy-wide', 'slopboy-fold'] as const,
-    templateDeviceProfiles: ['slopboy-1000'] as const,
+    templateDeviceProfiles: ['slopboy-1000', 'slopboy-pocket', 'slopboy-wide', 'slopboy-fold'] as const,
     description: 'Lightweight 2D arcade and action engine for accessible game creation',
     entrypointExtensions: ['.ts', '.js', '.mjs'] as const,
     allowedImports: ['kaplay', '@slopboy/sdk'] as const,
