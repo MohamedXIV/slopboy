@@ -615,15 +615,20 @@ export function getEngineCapabilities(options: { engineId: string; deviceProfile
   }
   const profile = resolveDeviceProfile(options.deviceProfile);
   const output = describeDeviceOutput(profile);
+  const audioGuideline = desc.id === 'kaplay'
+    ? 'KAPLAY may use the documented host?.audio bridge for SFX and procedural tones.'
+    : 'Audio is adapter-specific; do not assume the KAPLAY host audio bridge exists for this engine.';
   const guidelines = [
     `Target: ${desc.name} (${desc.version}) on ${profile.id} (${output.width}x${output.height}, ${output.colors} indexed colors).`,
+    `Readiness: template=${desc.availability.template}, privateBuild=${desc.availability.privateBuild}, ownerPreview=${desc.availability.ownerPreview}, publicPublish=${desc.availability.publicPublish}.`,
+    `Supported device profiles: ${desc.supportedDeviceProfiles.join(', ') || 'none'}.`,
     `Entrypoint must be in src/ with extension ${desc.entrypointExtensions.join(' or ')}.`,
     `Allowed imports: ${desc.allowedImports.join(', ')}. Remote CDN scripts and unapproved packages are strictly rejected.`,
     'No DOM access (window, document) and no network calls (fetch, WebSocket).',
-    'Audio: use host?.audio?.playSfx(id, { gain, pitch }) for the 28-sound hybrid bank, or host?.audio?.playTone(...) for custom procedural notes.',
-    'Persistence must use the Host Storage API envelope.',
+    audioGuideline,
+    'Persistence must use the Host Storage API envelope only where the selected adapter supports it.',
     ...SAVE_AUTHORING_GUIDELINES,
-  ].join('\n');
+  ].join('\\n');
 
   return {
     engine: desc,
