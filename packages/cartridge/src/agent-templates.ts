@@ -691,7 +691,6 @@ function createKaplayStarterSource(profile: Readonly<V2HardwareProfile>): string
   source = replace(source, 'background: [220, 233, 177],', `background: [${background.join(', ')}],`);
   source = replace(source, 'const SHADE_LIGHT = [170, 194, 130] as const;', `const SHADE_LIGHT = [${light.join(', ')}] as const;`);
   source = replace(source, 'const SHADE_DARK = [100, 132, 104] as const;', `const SHADE_DARK = [${dark.join(', ')}] as const;`);
-  source = replace(source, 'const SHADE_INK = [40, 72, 62] as const;', `const SHADE_INK = [${ink.join(', ')}] as const;`);
   source = replace(source, 'const SHADE_INK = [40, 72, 62] as const;',
     `const SHADE_INK = [${ink.join(', ')}] as const;\n  const INDEXED_PALETTE = [${colors.map(color => `[${color.join(', ')}]`).join(', ')}] as const;`);
   source = replace(source, 'k.rect(160, 12)', `k.rect(${width}, 12)`);
