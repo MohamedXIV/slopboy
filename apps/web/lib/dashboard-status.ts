@@ -14,6 +14,7 @@ export interface DashboardRevision {
   readonly status: string;
   readonly engineId: string;
   readonly engineVersion: string;
+  readonly deviceProfile?: string | null;
 }
 
 export interface DashboardSourceDraft {
@@ -216,6 +217,7 @@ export function filterDashboardGames(
       outcome.label,
       game.latestRevision?.engineId ?? '',
       game.latestRevision?.engineVersion ?? '',
+      game.latestRevision?.deviceProfile ?? '',
     ]
       .join(' ')
       .toLowerCase();

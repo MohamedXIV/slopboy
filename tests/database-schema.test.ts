@@ -729,6 +729,11 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
         UPDATE(email,display_name) ON public.users TO slopboy_test_web;
       GRANT SELECT(id,owner_id,title,status,visibility,created_at)
         ON public.games TO slopboy_test_web;
+      -- Owner dashboard reads a deliberately narrow revision metadata projection.
+      -- Grant only the columns used by those queries; never expose manifests,
+      -- source, storage keys, or artifact paths to the application role.
+      GRANT SELECT(id,game_id,revision_number,release_version,status,engine_id,engine_version,device_profile,created_at)
+        ON public.game_revisions TO slopboy_test_web;
     `});
     const grants=await executePsql(config,{sql:`
       SELECT has_column_privilege('slopboy_test_web','public.users','role','UPDATE'),
@@ -865,9 +870,6 @@ test('ephemeral postgres: fresh migration, constraints, seeding, and rollback', 
     assert.match((await executePsql(config, {sql: 'SET ROLE slopboy_test_web;' + restore})).stdout, /stored/);
     assert.match((await executePsql(config, {sql: 'SET ROLE slopboy_test_web;' + restore})).stdout, /replayed/);
 
-    await executePsql(config,{sql:`
-      GRANT SELECT(id,game_id,revision_number,release_version,status,engine_id,engine_version)
-        ON public.game_revisions TO slopboy_test_web;`});
     const draftListing = (actor:string) => executePsql(config,{sql:`
       SET ROLE slopboy_test_web;
       PREPARE draft_listing(uuid,int) AS ${LIST_OWNED_GAMES_WITH_DRAFT_SQL};

@@ -581,7 +581,12 @@ export default function AccountDashboard({
                             </Chip>
                             {game.latestRevision && (
                               <Chip variant="secondary" size="sm">
-                                {game.latestRevision.engineId}
+                                {game.latestRevision.engineId} · {game.latestRevision.engineVersion}
+                              </Chip>
+                            )}
+                            {game.latestRevision?.deviceProfile && (
+                              <Chip variant="secondary" size="sm">
+                                {game.latestRevision.deviceProfile}
                               </Chip>
                             )}
                           </div>

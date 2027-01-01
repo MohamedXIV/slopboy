@@ -1,4 +1,4 @@
-import {V2_DEVICE_1000, listV2HardwareProfiles} from '../../../../packages/hardware/src/v2.ts';
+import {V2_DEVICE_1000, getV2HardwareProfile, listV2HardwareProfiles} from '../../../../packages/hardware/src/v2.ts';
 import {describeDeviceOutput} from '../../../../packages/cartridge/src/agent-templates.ts';
 import {ENGINE_REGISTRY} from '../../../../packages/cartridge/src/engine-registry.ts';
 import {SAVE_AUTHORING_CONTRACT,SAVE_AUTHORING_GUIDELINES} from '../../../../packages/cartridge/src/save-authoring.ts';
@@ -10,15 +10,17 @@ export const GAME_IMPORT_PATH = '/import';
 export const GAME_GUIDE_PATH = '/ai/game-guide/v1.md';
 export const GAME_GUIDE_JSON_PATH = '/ai/game-guide/v1.json';
 
-export function getGameGuideContract() {
+export function getGameGuideContract(deviceProfile = V2_DEVICE_1000.id) {
+  const selectedDevice = getV2HardwareProfile(deviceProfile);
+  if (!selectedDevice) throw new Error(`Unknown Slopboy device profile "${deviceProfile}"`);
   return {
     schemaVersion: GAME_GUIDE_VERSION,
     title: 'Slopboy AI game authoring guide',
     device: {
-      id: V2_DEVICE_1000.id,
-      revision: V2_DEVICE_1000.revision,
-      display: V2_DEVICE_1000.display,
-      inputs: V2_DEVICE_1000.inputs,
+      id: selectedDevice.id,
+      revision: selectedDevice.revision,
+      display: selectedDevice.display,
+      inputs: selectedDevice.inputs,
     },
     devices: listV2HardwareProfiles().map(profile => ({
       id: profile.id,
@@ -31,6 +33,10 @@ export function getGameGuideContract() {
       name: engine.name,
       version: engine.version,
       status: engine.status,
+      runtimeKind: engine.runtimeKind,
+      availability: engine.availability,
+      supportedDeviceProfiles: engine.supportedDeviceProfiles,
+      templateDeviceProfiles: engine.templateDeviceProfiles,
       adapterProtocol: engine.adapterProtocol,
       allowedImports: engine.allowedImports,
     })),
@@ -63,10 +69,11 @@ export function getGameGuideContract() {
   } as const;
 }
 
-export function getGameGuideMarkdown(): string {
-  const guide = getGameGuideContract();
+export function getGameGuideMarkdown(deviceProfile = V2_DEVICE_1000.id): string {
+  const guide = getGameGuideContract(deviceProfile);
+  const selectedDevice = getV2HardwareProfile(guide.device.id)!;
   const engineRows = guide.engines.map(engine =>
-    `| \`${engine.id}\` | \`${engine.version}\` | ${engine.status} | ${engine.allowedImports.map(name => `\`${name}\``).join(', ')} |`
+    `| \`${engine.id}\` | \`${engine.version}\` | ${engine.status} | ${engine.availability.template} | ${engine.availability.privateBuild} | ${engine.availability.ownerPreview} | ${engine.availability.publicPublish} | ${engine.supportedDeviceProfiles.join(', ') || 'none'} | ${engine.templateDeviceProfiles.join(', ') || 'none'} | ${engine.allowedImports.map(name => `\`${name}\``).join(', ')} |` 
   ).join('\n');
 
   return `# Slopboy game guide for ChatGPT, Claude and other AI assistants
@@ -82,7 +89,7 @@ Slopboy is an imaginary handheld console, so treat the hardware and security rul
 ## Target device: ${guide.device.id}
 
 - Device profile: \`${guide.device.id}\`, revision \`${guide.device.revision}\`.
-- Logical screen: **${guide.device.display.width} × ${guide.device.display.height}** pixels, aspect ratio **${describeDeviceOutput(V2_DEVICE_1000).aspectRatio}**.
+- Logical screen: **${guide.device.display.width} × ${guide.device.display.height}** pixels, aspect ratio **${describeDeviceOutput(selectedDevice).aspectRatio}**.
 - Display output: **${guide.device.display.indexedColors} indexed colors**. Render within this logical frame and quantize the final display output; palette cosmetics do not increase color count.
 - Physical inputs: ${guide.device.inputs.map(input => `\`${input}\``).join(', ')}. Explain the mapping to the player.
 - Do **not** invent hardware CPU/RAM/ROM capacity, FPS, audio voices, save capacity, or cartridge size limits. Service/build quotas are different from fantasy hardware.
@@ -90,11 +97,11 @@ Slopboy is an imaginary handheld console, so treat the hardware and security rul
 
 ## Engine registry: exact pinned versions and honest readiness
 
-| Engine ID | Version | Current status | Allowed source imports |
-| --- | --- | --- | --- |
+| Engine ID | Version | Status | Template | Private build | Owner preview | Public publish | Runtime-supported profiles | Template-supported profiles | Allowed source imports |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 ${engineRows}
 
-\`kaplay\` is the **first experimental adapter candidate**, *not* approved for arbitrary user-game execution. \`phaser\` and \`pixi\` are planned; \`pixel-v1\` only preserves legacy compatibility. Do not promise a playable preview or choose a planned engine as if its adapter were ready. Engine selection follows the game needs and actual runtime approval; Genre never hard-locks an engine.
+\`kaplay\` has a maintained starter and private source build, but owner preview is currently blocked pending module-linking/runtime acceptance; public publishing is separately blocked. \`phaser\` and \`pixi\` are planned and cannot be selected for authoring yet; \`pixel-v1\` is legacy compatibility only. Do not promise a playable preview or choose a planned engine as if its adapter were ready. Engine selection follows game needs and the availability matrix above; Genre never hard-locks an engine.
 
 ## Built-in Sound Bank & procedural audio
 
@@ -106,11 +113,11 @@ KAPLAY cartridges receive an optional host audio bridge (\`host?.audio\`) mediat
 Available Sound Bank IDs:
 ${describeSoundBankForGuide()}
 
-## Visual craft & game feel on 160 × 144 (inspiration, not rigid rules)
+## Visual craft & game feel on ${guide.device.display.width} × ${guide.device.display.height} (inspiration, not rigid rules)
 
 These are creative starting points — feel free to bend or break them whenever your game calls for a distinct personality:
 
-- **4-shade storytelling:** A crisp default hierarchy is Shade 0 (lightest) for open space, Shade 1 for subtle background scenery or parallax depth, Shade 2 for interactive platforms and hazards, and Shade 3 (darkest ink) for the player and HUD. You are just as welcome to invert it into dark atmospheric caves, stark silhouettes, procedural dithering, or bold minimalist typography.
+- **Indexed-color storytelling:** Use the selected device's ${guide.device.display.indexedColors} indexed colors deliberately. A clear luminance hierarchy helps preserve readability, but you can invert it for dark atmospheric caves, stark silhouettes, procedural dithering, or bold minimalist typography.
 - **Readable tiny art:** Keep key interactive sprites chunky and readable (around \`8×8\` pixels or larger), keep \`crisp: true\`, and keep any HUD compact so it never crowds the playfield.
 - **Tactile polish:** A complete flow (\`title → playing → paused (START) → gameover/win\` with instant \`A\`/\`START\` restart), clamped \`dt\` (\`Math.min(k.dt(), 0.05)\`), edge-triggered button checks, and small game-feel touches — coyote time, input buffering, brief hit-stop, light \`k.shake()\`, pixel particle bursts, or rising \`playSfx\` pitch on combos — make tiny games feel alive.
 

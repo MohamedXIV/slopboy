@@ -26,7 +26,7 @@ import {
   type ManifestAssetDeclaration,
   ManifestError,
 } from './manifest-v2.ts';
-import { V2_DEVICE_1000, getV2HardwareProfile, type V2HardwareProfile } from '../../hardware/src/v2.ts';
+import { V2_DEVICE_1000, V2_DEVICE_SHOWCASE, getV2HardwareProfile, type V2HardwareProfile } from '../../hardware/src/v2.ts';
 import { describeSoundBankForGuide } from '../../runtime/src/sound-bank.ts';
 
 /** Device metadata shared by discovery and AI-facing instructions. */
@@ -70,6 +70,10 @@ export interface SupportedEngineInfo {
   readonly version: string;
   readonly adapterProtocol: number;
   readonly status: EngineStatus;
+  readonly availability: EngineDescriptor['availability'];
+  readonly runtimeKind: EngineDescriptor['runtimeKind'];
+  readonly supportedDeviceProfiles: readonly string[];
+  readonly templateDeviceProfiles: readonly string[];
   readonly isProductionReady: boolean;
   readonly description: string;
   readonly allowedImports: readonly string[];
@@ -518,73 +522,57 @@ export default async function createPixiGame(canvas: HTMLCanvasElement) {
  */
 export function recommendEngine(promptOrGenre: string): EngineRecommendation {
   const text = (promptOrGenre || '').toLowerCase();
+  const futureEngineNote = 'Phaser 4 is registered for this kind of game but remains planned; it is not an executable cartridge target yet.';
+
+  if (text.includes('3d') || text.includes('three.js') || text.includes('threejs') || text.includes('3-d')) {
+    return {
+      recommendedEngine: 'kaplay',
+      engineName: 'KAPLAY',
+      rationale: 'Slopboy has no registered 3D engine adapter yet. KAPLAY is only a 2D fallback; adapt the concept into a 2D game or wait for a separately reviewed 3D renderer such as a future Three.js adapter.',
+      alternatives: [],
+    };
+  }
 
   if (text.includes('physics') || text.includes('tilemap') || text.includes('rpg') || text.includes('scene')) {
     return {
-      recommendedEngine: 'phaser',
-      engineName: 'Phaser 4',
-      rationale: 'Phaser 4 is planned for complex 2D systems with physics, tilemaps, particle systems, and multiple scenes.',
+      recommendedEngine: 'kaplay',
+      engineName: 'KAPLAY',
+      rationale: `KAPLAY is the only current game-framework starter. Keep the first playable scope focused; ${futureEngineNote}`,
       alternatives: [
-        {
-          engineId: 'kaplay',
-          engineName: 'KAPLAY',
-          rationale: 'Available now as experimental candidate; great for lightweight arcade and platformers.',
-        },
-        {
-          engineId: 'pixel-v1',
-          engineName: 'Pixel V1',
-          rationale: 'Compatibility runtime for minimal direct pixel drawing.',
-        },
+        {engineId: 'phaser', engineName: 'Phaser 4', rationale: futureEngineNote},
       ],
     };
   }
 
   if (text.includes('shader') || text.includes('render') || text.includes('custom visual')) {
     return {
-      recommendedEngine: 'pixi',
-      engineName: 'PixiJS 8',
-      rationale: 'PixiJS 8 specializes in high-performance WebGL2 rendering and custom shaders (requires custom gameplay kit).',
+      recommendedEngine: 'kaplay',
+      engineName: 'KAPLAY',
+      rationale: 'No graphics-only renderer adapter is ready yet. Use KAPLAY for a focused 2D visual prototype; PixiJS remains planned and needs a Slopboy gameplay kit.',
       alternatives: [
-        {
-          engineId: 'kaplay',
-          engineName: 'KAPLAY',
-          rationale: 'Recommended for rapid game logic and accessible controls.',
-        },
+        {engineId: 'pixi', engineName: 'PixiJS 8', rationale: 'Planned renderer only; not available for cartridge authoring or preview.'},
       ],
     };
   }
 
   if (text.includes('minimal') || text.includes('retro direct') || text.includes('procedural pixel')) {
     return {
-      recommendedEngine: 'pixel-v1',
-      engineName: 'Slopboy Pixel V1 Runtime',
-      rationale: 'Pixel-V1 provides direct 2D canvas pixel-drawing functions with zero external engine overhead.',
+      recommendedEngine: 'kaplay',
+      engineName: 'KAPLAY',
+      rationale: 'KAPLAY is the current authoring candidate. Pixel V1 is a legacy compatibility runtime, not the default for new games.',
       alternatives: [
-        {
-          engineId: 'kaplay',
-          engineName: 'KAPLAY',
-          rationale: 'Recommended if you need sprite rotation, scaling, or richer audio.',
-        },
+        {engineId: 'pixel-v1', engineName: 'Pixel V1', rationale: 'Legacy compatibility only; use for existing curated projects.'},
       ],
     };
   }
 
-  // Default recommendation: KAPLAY for arcade, action, puzzles
   return {
     recommendedEngine: 'kaplay',
     engineName: 'KAPLAY',
-    rationale: 'KAPLAY 3001.0.19 is the first candidate engine adapter, ideal for accessible arcade games, action, and puzzles.',
+    rationale: 'KAPLAY is the current version-pinned authoring template for compact 2D games. Owner preview remains blocked until its module-linking and runtime acceptance gates pass.',
     alternatives: [
-      {
-        engineId: 'pixel-v1',
-        engineName: 'Pixel V1',
-        rationale: 'For minimal retro pixel drawing with zero external engine overhead.',
-      },
-      {
-        engineId: 'phaser',
-        engineName: 'Phaser 4',
-        rationale: 'Planned for large physics, tilemaps, and complex scenes.',
-      },
+      {engineId: 'phaser', engineName: 'Phaser 4', rationale: futureEngineNote},
+      {engineId: 'pixel-v1', engineName: 'Pixel V1', rationale: 'Legacy compatibility only; not a new-project default.'},
     ],
   };
 }
@@ -612,7 +600,11 @@ export function listSupportedEngines(options?: { deviceProfile?: string }): read
     version: desc.version,
     adapterProtocol: desc.adapterProtocol,
     status: desc.status,
-    isProductionReady: desc.status === 'approved', // None currently approved for unvetted public execution
+    availability: desc.availability,
+    runtimeKind: desc.runtimeKind,
+    supportedDeviceProfiles: desc.supportedDeviceProfiles,
+    templateDeviceProfiles: desc.templateDeviceProfiles,
+    isProductionReady: desc.availability.publicPublish === 'ready',
     description: desc.description,
     allowedImports: desc.allowedImports,
     entrypointExtensions: desc.entrypointExtensions,
@@ -632,16 +624,21 @@ export function getEngineCapabilities(options: { engineId: string; deviceProfile
   if (!desc) {
     throw new Error(`Unknown engineId "${options.engineId}". Supported engines: ${Object.keys(ENGINE_REGISTRY).join(', ')}`);
   }
-
   const profile = resolveDeviceProfile(options.deviceProfile);
   const output = describeDeviceOutput(profile);
+  const audioGuideline = desc.id === 'kaplay'
+    ? 'KAPLAY may use the documented host?.audio bridge for SFX and procedural tones.'
+    : 'Audio is adapter-specific; do not assume the KAPLAY host audio bridge exists for this engine.';
   const guidelines = [
     `Target: ${desc.name} (${desc.version}) on ${profile.id} (${output.width}x${output.height}, ${output.colors} indexed colors).`,
+    `Readiness: template=${desc.availability.template}, privateBuild=${desc.availability.privateBuild}, ownerPreview=${desc.availability.ownerPreview}, publicPublish=${desc.availability.publicPublish}.`,
+    `Runtime-supported device profiles: ${desc.supportedDeviceProfiles.join(', ') || 'none'}.`,
+    `Template-supported device profiles: ${desc.templateDeviceProfiles.join(', ') || 'none'}.`,
     `Entrypoint must be in src/ with extension ${desc.entrypointExtensions.join(' or ')}.`,
     `Allowed imports: ${desc.allowedImports.join(', ')}. Remote CDN scripts and unapproved packages are strictly rejected.`,
     'No DOM access (window, document) and no network calls (fetch, WebSocket).',
-    'Audio: use host?.audio?.playSfx(id, { gain, pitch }) for the 28-sound hybrid bank, or host?.audio?.playTone(...) for custom procedural notes.',
-    'Persistence must use the Host Storage API envelope.',
+    audioGuideline,
+    'Persistence must use the Host Storage API envelope only where the selected adapter supports it.',
     ...SAVE_AUTHORING_GUIDELINES,
   ].join('\n');
 
@@ -665,6 +662,48 @@ export function getEngineCapabilities(options: { engineId: string; deviceProfile
  *
  * Returns a fully typed, validated starter cartridge project for an engine.
  */
+function createKaplayStarterSource(profile: Readonly<V2HardwareProfile>): string {
+  const showcase = V2_DEVICE_SHOWCASE.find(item => item.id === profile.id);
+  const palette = showcase?.palettes.find(item => item.id === showcase.defaultPaletteId);
+  if (!palette || palette.colors.length !== profile.display.indexedColors) {
+    throw new Error(`No complete default indexed palette for ${profile.id}`);
+  }
+  const rgb = (hex: string): readonly [number, number, number] => {
+    const value = hex.replace(/^#/, '');
+    if (!/^[0-9a-f]{6}$/i.test(value)) throw new Error(`Invalid palette color for ${profile.id}`);
+    return [Number.parseInt(value.slice(0, 2), 16), Number.parseInt(value.slice(2, 4), 16), Number.parseInt(value.slice(4, 6), 16)];
+  };
+  const colors = palette.colors.map(rgb);
+  const pick = (index: number) => colors[Math.min(colors.length - 1, Math.round(index * (colors.length - 1) / 3))];
+  const [background, light, dark, ink] = [pick(0), pick(1), pick(2), pick(3)];
+  const {width, height, indexedColors} = profile.display;
+  const replace = (source: string, before: string, after: string) => {
+    if (!source.includes(before)) throw new Error(`KAPLAY starter template drift: missing ${before}`);
+    return source.replace(before, after);
+  };
+  let source = KAPLAY_STARTER_SOURCE;
+  source = replace(source, 'Logical Display: 160x144 pixels.', `Logical Display: ${width}x${height} pixels.`);
+  source = replace(source,
+    'Indexed Colors: 4 shades [Shade 0 BG: (220, 233, 177), Shade 1 Light: (170, 194, 130), Shade 2 Dark: (100, 132, 104), Shade 3 Ink: (40, 72, 62)].',
+    `Indexed Colors: ${indexedColors} colors from the ${showcase?.name ?? profile.id} default palette (${palette.name}).`);
+  source = replace(source, 'width: 160,', `width: ${width},`);
+  source = replace(source, 'height: 144,', `height: ${height},`);
+  source = replace(source, 'background: [220, 233, 177],', `background: [${background.join(', ')}],`);
+  source = replace(source, 'const SHADE_LIGHT = [170, 194, 130] as const;', `const SHADE_LIGHT = [${light.join(', ')}] as const;`);
+  source = replace(source, 'const SHADE_DARK = [100, 132, 104] as const;', `const SHADE_DARK = [${dark.join(', ')}] as const;`);
+  source = replace(source, 'const SHADE_INK = [40, 72, 62] as const;',
+    `const SHADE_INK = [${ink.join(', ')}] as const;\n  const INDEXED_PALETTE = [${colors.map(color => `[${color.join(', ')}]`).join(', ')}] as const;`);
+  source = replace(source, 'k.rect(160, 12)', `k.rect(${width}, 12)`);
+  source = replace(source, 'k.pos(0, 132)', `k.pos(0, ${height - 12})`);
+  source = replace(source, 'k.pos(24, 122)', `k.pos(24, ${height - 22})`);
+  source = replace(source, 'k.pos(80, 70)', `k.pos(${Math.floor(width / 2)}, ${Math.floor(height / 2)})`);
+  source = replace(source, 'clamp(player.pos.x + dx, 2, 148)', `clamp(player.pos.x + dx, 2, ${width - 12})`);
+  source = replace(source, 'clamp(player.pos.y + dy, 8, 122)', `clamp(player.pos.y + dy, 8, ${height - 22})`);
+  source = replace(source, 'gem.pos.x = 16 + Math.random() * 128;', `gem.pos.x = 16 + Math.random() * ${width - 32};`);
+  source = replace(source, 'gem.pos.y = 16 + Math.random() * 96;', `gem.pos.y = 16 + Math.random() * ${height - 32};`);
+  return source;
+}
+
 export function getGameTemplate(options: {
   engineId: string;
   deviceProfile?: string;
@@ -677,12 +716,16 @@ export function getGameTemplate(options: {
     throw new Error(`Unknown engineId "${options.engineId}". Supported engines: ${Object.keys(ENGINE_REGISTRY).join(', ')}`);
   }
 
+  if (desc.availability.template === 'planned' || desc.availability.template === 'blocked') {
+    throw new Error(`ENGINE_NOT_READY: ${desc.name} does not have a maintained authoring template yet`);
+  }
+
   const profile = resolveDeviceProfile(options.deviceProfile);
   const deviceProfile = profile.id;
-  // The maintained starter sources still target the 1000 geometry and inputs.
-  // Fail closed rather than hand an agent an incompatible starter for a new device.
-  if (profile.id !== V2_DEVICE_1000.id || profile.revision !== V2_DEVICE_1000.revision) {
-    throw new Error('No maintained starter template for this device revision');
+  // Device compatibility is declared beside the engine template, not inferred from engine family.
+  // Fail closed rather than hand an agent an incompatible starter for a profile without a runtime path.
+  if (!desc.templateDeviceProfiles.includes(profile.id)) {
+    throw new Error(`No maintained ${desc.name} starter template for device profile "${profile.id}"`);
   }
   const output = describeDeviceOutput(profile);
   const gameId = options.gameId || '00000000-0000-4000-8000-000000000001';
@@ -690,7 +733,7 @@ export function getGameTemplate(options: {
   const title = options.title || `Starter ${desc.name} Game`;
 
   let entrypoint = 'src/game.ts';
-  let sourceCode = KAPLAY_STARTER_SOURCE;
+  let sourceCode = desc.id === 'kaplay' ? createKaplayStarterSource(profile) : KAPLAY_STARTER_SOURCE;
   let licenseNotice = KAPLAY_LICENSE_NOTICE;
 
   if (desc.id === 'pixel-v1') {
@@ -759,50 +802,72 @@ export function getGameTemplate(options: {
 export function getAgentCodingInstructions(engineId?: EngineId, deviceProfile?: string): string {
   const profile = resolveDeviceProfile(deviceProfile);
   const output = describeDeviceOutput(profile);
-  const engineText = engineId
-    ? `Target Engine: ${engineId} (pinned version: ${ENGINE_REGISTRY[engineId]?.version || 'pinned'}).`
-    : 'Target Engines: kaplay (3001.0.19) or pixel-v1 (0.1.0).';
+  const selectedEngine = ENGINE_REGISTRY[engineId || 'kaplay'];
+  const engineText = `Target Engine: ${selectedEngine.name} (${selectedEngine.version}); runtime kind: ${selectedEngine.runtimeKind}; status: ${selectedEngine.status}.`;
+  const allowedImports = selectedEngine.allowedImports.map(name => `'${name}'`).join(', ');
+  const templateAvailableForProfile = selectedEngine.templateDeviceProfiles.includes(profile.id);
+  const engineReadiness = [
+    `Template: ${selectedEngine.availability.template}`,
+    `Private build: ${selectedEngine.availability.privateBuild}`,
+    `Owner preview: ${selectedEngine.availability.ownerPreview}`,
+    `Public publish: ${selectedEngine.availability.publicPublish}`,
+    `Runtime-supported device profiles: ${selectedEngine.supportedDeviceProfiles.join(', ') || 'none'}`,
+    `Template-supported device profiles: ${selectedEngine.templateDeviceProfiles.join(', ') || 'none'}`,
+    `Template for selected profile ${profile.id}: ${templateAvailableForProfile ? 'available' : 'not available'}`,
+  ].join('; ');
+  const audioGuidance = selectedEngine.id === 'kaplay'
+    ? `## Built-In Hybrid Sound Bank & Procedural Audio
+
+For KAPLAY cartridges, the host may provide \`host?.audio\` inside the sandbox:
+- \`host?.audio?.playSfx(id, { gain?, pitch? })\`: plays one of the named effects. Bounds: \`gain\` in \`(0, 0.5]\`, \`pitch\` in \`[0.5, 2.0]\`.
+- \`host?.audio?.playTone({ freq, durationMs, wave?, gain? })\`: plays a procedural note using \`square\`, \`triangle\`, \`sine\`, or \`sawtooth\`.
+
+Available Sound Bank IDs (28):
+${describeSoundBankForGuide()}`
+    : '## Audio\n\nAudio is adapter-specific. Do not assume the KAPLAY host audio bridge exists for this engine; use only audio APIs documented by its maintained adapter.';
+  const creativeGuidance = selectedEngine.id === 'kaplay'
+    ? `- **Game feel:** Use documented KAPLAY APIs for a clear title → play → pause → win/loss flow, clamped delta time, edge-triggered input, readable feedback and restart.`
+    : '- **Game feel:** Follow the selected adapter documentation for scene flow, timing, input edges, effects and cleanup. Do not copy KAPLAY APIs into another engine.';
+  const paletteGuidance = output.colors === 4
+    ? 'Use the four indexed shades to establish a clear hierarchy; palette cosmetics do not increase the number of available colors.'
+    : `Use the device's ${output.colors} indexed colors deliberately; palette cosmetics do not increase the number of available colors.`;
 
   return `
 # Slopboy Game Creation Instructions for AI Coding Agents
 
 ${engineText}
+Readiness: ${engineReadiness}
+Do not author with this engine/profile unless the template is ready AND the selected profile is in its template-supported profile list (or the user explicitly requests a legacy compatibility lane).
 
 ## Virtual Console Hardware Specification (Hard Boundaries)
-1. Logical Display: ${output.width} x ${output.height} pixels strictly. Aspect ratio ${output.aspectRatio}.
-2. Palette: ${output.colors} indexed colors only. Use the host's palette mapping; cosmetic palettes do not change the number of available colors.
+1. Logical Display: ${output.width} x ${output.height} pixels. Aspect ratio ${output.aspectRatio}.
+2. Palette: ${output.colors} indexed colors. ${paletteGuidance}
 3. Physical Controls: ${profile.inputs.join(', ')}.
 
 ## Strict Security & Sandbox Rules (Non-Negotiable)
-- NO DOM access: 'window', 'document', and DOM element creation are strictly forbidden.
-- NO Network access: 'fetch', 'XMLHttpRequest', 'WebSocket' are strictly forbidden. Games are offline-first.
-- NO Remote imports: All code must be in local files. Do not import from 'https://...' or external CDNs.
-- NO Arbitrary packages: Only approved engine imports ('kaplay', '@slopboy/sdk', 'phaser', 'pixi.js') are allowed.
-- NO Dynamic code evaluation: 'eval()' and 'Function()' constructors are forbidden.
-- Persistence: Use the Host Storage API ('hostContext.storage.save(json)' / 'hostContext.storage.load()'). Never use 'localStorage'.
+- NO DOM access: 'window', 'document', and DOM element creation are forbidden.
+- NO Network access: 'fetch', 'XMLHttpRequest', 'WebSocket' are forbidden. Games are offline-first.
+- NO Remote imports: no URL imports or external CDNs.
+- NO Arbitrary packages: only the selected engine's exact imports are allowed: ${allowedImports}.
+- NO Dynamic code evaluation: 'eval', 'Function' constructors and dynamic imports are forbidden.
+- Persistence: use only the documented host storage contract supported by this adapter. Never use browser storage directly.
 
-## Built-In Hybrid Sound Bank & Procedural Audio
-For KAPLAY cartridges, the host provides \`host?.audio\` inside the sandbox without relaxing CSP:
-- \`host?.audio?.playSfx(id, { gain?, pitch? })\`: plays a rich multi-layer sound effect (hybrid CC0 sample + Web Audio synth fallback). Bounds: \`gain\` in \`(0, 0.5]\`, \`pitch\` in \`[0.5, 2.0]\` (great for combo scaling like \`pitch: 0.9 + combo * 0.1\`).
-- \`host?.audio?.playTone({ freq, durationMs, wave?, gain? })\`: plays a custom procedural note (\`wave\`: \`'square' | 'triangle' | 'sine' | 'sawtooth'\`) for melodies, arpeggios, or ambient motifs.
+${audioGuidance}
 
-Available Sound Bank IDs (28):
-${describeSoundBankForGuide()}
-
-## Creative Freedom & Craft Suggestions (Inspiration, Not Rigid Rules)
-Slopboy is an imaginary handheld — treat the ${output.width}x${output.height} screen and ${output.colors}-shade palette as a creative canvas, not a rigid formula:
-- **Invent freely:** Mix genres, build quirky toys, atmospheric micro-adventures, stealth puzzles, rhythm challenges, or fast arcade loops. You do not have to follow one fixed template as long as the controls feel clear on the 8 buttons.
-- **Play with the 4 shades:** A reliable default is Shade 0 for open space, Shade 1 for subtle background depth, Shade 2 for platforms/hazards, and Shade 3 (ink) for the hero and HUD — or flip the script with dark-mode caves, dramatic silhouettes, bold typography, or procedural dithering.
-- **Game feel ("juice"):** Consider a clean \`title -> playing -> paused (START) -> gameover/win\` flow with instant restart, clamped \`dt\` (\`Math.min(k.dt(), 0.05)\`), edge-triggered button checks, and tactile touches like coyote time, brief hit-stop, subtle \`k.shake()\`, pixel particle bursts, or pitch-scaled combos when they fit the mood.
+## Creative Freedom & Craft Suggestions
+Slopboy is an imaginary handheld. Treat the ${output.width}x${output.height} screen and ${output.colors}-color indexed output as the creative canvas, while respecting the exact profile and controls.
+- Invent original mechanics and clear game loops; genre is optional.
+- Keep important objects and text readable at the target logical resolution.
+${creativeGuidance}
 
 ## Save capabilities and persistence
 ${SAVE_AUTHORING_GUIDELINES.map(line=>'- '+line).join('\n')}
 
 ## Development Guidelines
-- Always export a default game setup function or GameModule.
-- Keep game logic responsive to the host lifecycle. No fixed simulation tick is required.
-- Generate art and audio procedurally in source with documented host/engine APIs. Leave the game silent if the adapter has no supported audio API. Use no media files or embedded samples.
-- All visuals must fit within the ${output.width}x${output.height} viewport.
+- Use the maintained starter and documented lifecycle for the selected engine.
+- Keep game logic responsive to host lifecycle and dispose all engine resources on shutdown.
+- Generate visuals and audio procedurally unless the selected adapter explicitly supports approved local assets.
+- All visuals must fit within the ${output.width}x${output.height} logical viewport.
 `.trim();
 }
 

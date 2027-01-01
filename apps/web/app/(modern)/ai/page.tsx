@@ -41,7 +41,7 @@ export default function AIGamePage() {
 
         <div className="sb-ai-heading">
           <span className="sb-ai-kicker inline-flex items-center gap-1.5">
-            <SparklesIcon /> SLOPBOY 1000 / GAME IDEAS WELCOME
+            <SparklesIcon /> SLOPBOY HANDHELD FAMILY / GAME IDEAS WELCOME
           </span>
           <h1>
             Got a game idea?

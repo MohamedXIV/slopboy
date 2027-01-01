@@ -136,11 +136,21 @@ export function validateManifestV2(value: unknown): {
   check(typeof value.engine.adapterProtocol === 'number' && Number.isInteger(value.engine.adapterProtocol),
     'ENGINE', 'engine.adapterProtocol must be an integer');
 
-  const engine = validateEngineSelection({
-    id: value.engine.id,
-    version: value.engine.version,
-    adapterProtocol: value.engine.adapterProtocol,
-  });
+  let engine: EngineDescriptor;
+  try {
+    engine = validateEngineSelection({
+      id: value.engine.id,
+      version: value.engine.version,
+      adapterProtocol: value.engine.adapterProtocol,
+    });
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENGINE_NOT_READY') {
+      throw new ManifestError('ENGINE_NOT_READY', error.message);
+    }
+    throw error;
+  }
+  check(engine.supportedDeviceProfiles.includes(hardware.id), 'DEVICE_ENGINE_INCOMPATIBLE',
+    `Engine "${engine.id}" has no runtime output path for device profile "${hardware.id}"`);
 
   // Entrypoint
   check(typeof value.entrypoint === 'string', 'ENTRYPOINT', 'entrypoint must be a string');

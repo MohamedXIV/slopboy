@@ -29,7 +29,12 @@ test('listSupportedEngines returns all registered engines with pinned versions a
   assert.ok(kaplay);
   assert.equal(kaplay.version, '3001.0.19');
   assert.equal(kaplay.status, 'experimental');
-  assert.equal(kaplay.isProductionReady, false, 'Experimental engines must not be marked production-ready');
+  assert.equal(kaplay.availability.template, 'ready');
+  assert.equal(kaplay.availability.privateBuild, 'ready');
+  assert.equal(kaplay.availability.ownerPreview, 'blocked');
+  assert.deepEqual(kaplay.supportedDeviceProfiles, ['slopboy-1000', 'slopboy-pocket', 'slopboy-wide', 'slopboy-fold']);
+  assert.deepEqual(kaplay.templateDeviceProfiles, ['slopboy-1000', 'slopboy-pocket', 'slopboy-wide', 'slopboy-fold']);
+  assert.equal(kaplay.isProductionReady, false, 'Private authoring readiness must not imply public release approval');
   assert.equal(kaplay.deviceOutput.width, 160);
   assert.equal(kaplay.deviceOutput.height, 144);
   assert.equal(kaplay.deviceOutput.colors, 4);
@@ -45,11 +50,16 @@ test('listSupportedEngines returns all registered engines with pinned versions a
   assert.ok(phaser);
   assert.equal(phaser.version, '4.2.1');
   assert.equal(phaser.status, 'planned');
+  assert.equal(phaser.availability.template, 'planned');
+  assert.deepEqual(phaser.supportedDeviceProfiles, []);
+  assert.deepEqual(phaser.templateDeviceProfiles, []);
 
   const pixi = engines.find(e => e.id === 'pixi');
   assert.ok(pixi);
   assert.equal(pixi.version, '8.21.0');
   assert.equal(pixi.status, 'planned');
+  assert.equal(pixi.runtimeKind, 'renderer');
+  assert.equal(pixi.availability.ownerPreview, 'planned');
 });
 
 test('getEngineCapabilities reports allowed imports, forbidden APIs, and hardware buttons', () => {
@@ -73,19 +83,50 @@ test('getEngineCapabilities reports allowed imports, forbidden APIs, and hardwar
   }, /Unknown engineId/);
 });
 
+test('agent instructions scope imports, audio and palette guidance to the selected engine and device', () => {
+  const kaplay = getAgentCodingInstructions('kaplay', 'slopboy-1000');
+  assert.match(kaplay, /only the selected engine's exact imports/i);
+  assert.match(kaplay, /'kaplay', '@slopboy\/sdk'/);
+  assert.doesNotMatch(kaplay, /'phaser'|'pixi\.js'/);
+  assert.match(kaplay, /160 x 144 pixels/);
+  assert.match(kaplay, /four indexed shades/);
+
+  const kaplayPocket = getAgentCodingInstructions('kaplay', 'slopboy-pocket');
+  assert.match(kaplayPocket, /Template for selected profile slopboy-pocket: available/);
+
+  const planned = getAgentCodingInstructions('phaser', 'slopboy-wide');
+  assert.match(planned, /Template: planned/);
+  assert.match(planned, /Runtime-supported device profiles: none/);
+  assert.match(planned, /Template-supported device profiles: none/);
+  assert.match(planned, /do not assume the KAPLAY host audio bridge/i);
+  assert.match(planned, /240 x 160 pixels/);
+});
+
 test('recommendEngine provides genre-based recommendations and alternatives', () => {
   const arcade = recommendEngine('fast 2D action arcade game with collecting items');
   assert.equal(arcade.recommendedEngine, 'kaplay');
   assert.ok(arcade.alternatives.some(a => a.engineId === 'pixel-v1'));
 
   const physics = recommendEngine('large RPG with complex tilemaps, physics, and multiple scenes');
-  assert.equal(physics.recommendedEngine, 'phaser');
+  assert.equal(physics.recommendedEngine, 'kaplay', 'planned Phaser must not be selected as executable');
+  assert.ok(physics.alternatives.some(a => a.engineId === 'phaser' && /planned/i.test(a.rationale)));
 
   const shader = recommendEngine('custom visual demo with WebGL shaders and filters');
-  assert.equal(shader.recommendedEngine, 'pixi');
+  assert.equal(shader.recommendedEngine, 'kaplay', 'planned PixiJS must not be selected as executable');
+  assert.ok(shader.alternatives.some(a => a.engineId === 'pixi' && /planned/i.test(a.rationale)));
+
+  const threeDimensional = recommendEngine('3D exploration game using Three.js');
+  assert.equal(threeDimensional.recommendedEngine, 'kaplay');
+  assert.match(threeDimensional.rationale, /no registered 3D engine adapter/i);
 
   const minimal = recommendEngine('minimal retro procedural pixel art grid');
-  assert.equal(minimal.recommendedEngine, 'pixel-v1');
+  assert.equal(minimal.recommendedEngine, 'kaplay', 'Pixel V1 is a legacy compatibility lane');
+});
+
+test('planned frameworks are discoverable but rejected by template generation', () => {
+  assert.throws(() => getGameTemplate({engineId: 'phaser'}), /ENGINE_NOT_READY|not ready/i);
+  assert.throws(() => getGameTemplate({engineId: 'pixi'}), /ENGINE_NOT_READY|not ready/i);
+  
 });
 
 test('getGameTemplate generates valid, typed, and packable KAPLAY cartridge starter', () => {
@@ -113,6 +154,8 @@ test('getGameTemplate generates valid, typed, and packable KAPLAY cartridge star
   assert.equal(manifest.title, 'Star Gem Collector');
   assert.equal(engine.id, 'kaplay');
   assert.equal(hardware.display.width, 160);
+  const pocketManifest = validateManifestV2({...tpl.manifest, deviceProfile: 'slopboy-pocket'});
+  assert.equal(pocketManifest.hardware.id, 'slopboy-pocket', 'KAPLAY runtime supports Pocket even though its AI starter template is still 1000-only');
 
   // Validate AST source rules
   validateCartridgeSource(tpl.files['src/game.ts'], engine);
@@ -135,6 +178,31 @@ test('getGameTemplate generates valid, typed, and packable KAPLAY cartridge star
   const unpacked = unpackCartridgeV2(serialized);
   assert.equal(unpacked.manifest.title, 'Star Gem Collector');
   assert.equal(unpacked.manifest.gameId, '11111111-1111-4111-8111-111111111111');
+});
+
+test('KAPLAY starter templates match every runtime-supported device profile', () => {
+  const expected = [
+    {id:'slopboy-1000', width:160, height:144, colors:4},
+    {id:'slopboy-pocket', width:128, height:128, colors:16},
+    {id:'slopboy-wide', width:240, height:160, colors:16},
+    {id:'slopboy-fold', width:256, height:192, colors:32},
+  ] as const;
+  for (const device of expected) {
+    const tpl = getGameTemplate({engineId:'kaplay', deviceProfile:device.id});
+    const source = tpl.files['src/game.ts'];
+    assert.equal(tpl.manifest.deviceProfile, device.id);
+    assert.match(source, new RegExp(`width: ${device.width},`));
+    assert.match(source, new RegExp(`height: ${device.height},`));
+    assert.match(source, new RegExp(`Indexed Colors: ${device.colors} colors`));
+    assert.match(source, new RegExp(`const INDEXED_PALETTE = \\[.*\\] as const;`));
+    assert.equal((source.match(/const INDEXED_PALETTE = \[/)?.length ?? 0), 1);
+    assert.match(source, new RegExp(`k.rect\\(${device.width}, 12\\)`));
+    const {hardware} = validateManifestV2(tpl.manifest);
+    assert.equal(hardware.display.width, device.width);
+    assert.equal(hardware.display.height, device.height);
+    assert.equal(hardware.display.indexedColors, device.colors);
+    validateCartridgeSource(source, ENGINE_REGISTRY.kaplay);
+  }
 });
 
 test('getGameTemplate generates valid Pixel-V1 cartridge starter', () => {
@@ -289,8 +357,8 @@ export default function setup() {}
 
 test('getAgentCodingInstructions provides concise instructions with hardware, sound bank, creative guidance, and security rules', () => {
   const instructions = getAgentCodingInstructions('kaplay');
-  assert.ok(instructions.includes('160 x 144 pixels strictly'));
-  assert.ok(instructions.includes('4 indexed colors only'));
+  assert.ok(instructions.includes('Logical Display: 160 x 144 pixels'));
+  assert.ok(instructions.includes('Palette: 4 indexed colors'));
   assert.ok(instructions.includes('NO DOM access'));
   assert.ok(instructions.includes('NO Network access'));
   assert.ok(instructions.includes('Persistence'));
