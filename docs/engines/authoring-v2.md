@@ -13,7 +13,7 @@ Do not duplicate those registries in prompts, skills, pages or connectors. Read 
 
 A cartridge declares three independent choices:
 
-1. **Device profile** — logical width, height, indexed color count, aspect ratio and physical controls. Each engine declares its maintained target profiles in `supportedDeviceProfiles`.
+1. **Device profile** — logical width, height, indexed color count, aspect ratio and physical controls. Each engine declares runtime-compatible profiles in `supportedDeviceProfiles` and authoring-template targets in `templateDeviceProfiles`.
 2. **Engine/runtime** — a pinned framework or renderer adapter and exact version.
 3. **Rendering mode** — 2D, 3D or hybrid implementation details supported by that adapter.
 
@@ -33,7 +33,7 @@ Use the registry's `availability` matrix:
 A registered engine is not necessarily selectable. A generated source file is not necessarily buildable. A successful build is not proof of sandbox safety. An owner preview is not public publishing approval.
 
 Current truth:
-- **KAPLAY 3001.0.19** — maintained starter and private source build for `slopboy-1000` only; owner preview is blocked pending module linking/runtime acceptance; public publishing remains blocked.
+- **KAPLAY 3001.0.19** — runtime output supports all four registered profiles, and curated examples exercise 1000/Pocket/Wide/Fold; the maintained AI starter currently targets `slopboy-1000` only. Owner preview is blocked pending module linking/runtime acceptance; public publishing remains blocked.
 - **Phaser 4.2.1** — planned; not a valid authoring or import target yet.
 - **PixiJS 8.21.0** — planned renderer; needs a Slopboy gameplay kit and adapter.
 - **pixel-v1** — legacy compatibility only; preserve existing curated games and saves.

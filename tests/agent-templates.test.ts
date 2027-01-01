@@ -32,7 +32,8 @@ test('listSupportedEngines returns all registered engines with pinned versions a
   assert.equal(kaplay.availability.template, 'ready');
   assert.equal(kaplay.availability.privateBuild, 'ready');
   assert.equal(kaplay.availability.ownerPreview, 'blocked');
-  assert.deepEqual(kaplay.supportedDeviceProfiles, ['slopboy-1000']);
+  assert.deepEqual(kaplay.supportedDeviceProfiles, ['slopboy-1000', 'slopboy-pocket', 'slopboy-wide', 'slopboy-fold']);
+  assert.deepEqual(kaplay.templateDeviceProfiles, ['slopboy-1000']);
   assert.equal(kaplay.isProductionReady, false, 'Private authoring readiness must not imply public release approval');
   assert.equal(kaplay.deviceOutput.width, 160);
   assert.equal(kaplay.deviceOutput.height, 144);
@@ -51,6 +52,7 @@ test('listSupportedEngines returns all registered engines with pinned versions a
   assert.equal(phaser.status, 'planned');
   assert.equal(phaser.availability.template, 'planned');
   assert.deepEqual(phaser.supportedDeviceProfiles, []);
+  assert.deepEqual(phaser.templateDeviceProfiles, []);
 
   const pixi = engines.find(e => e.id === 'pixi');
   assert.ok(pixi);
@@ -91,7 +93,8 @@ test('agent instructions scope imports, audio and palette guidance to the select
 
   const planned = getAgentCodingInstructions('phaser', 'slopboy-wide');
   assert.match(planned, /Template: planned/);
-  assert.match(planned, /Supported device profiles: none/);
+  assert.match(planned, /Runtime-supported device profiles: none/);
+  assert.match(planned, /Template-supported device profiles: none/);
   assert.match(planned, /do not assume the KAPLAY host audio bridge/i);
   assert.match(planned, /240 x 160 pixels/);
 });

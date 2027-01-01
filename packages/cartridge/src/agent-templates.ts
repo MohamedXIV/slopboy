@@ -73,6 +73,7 @@ export interface SupportedEngineInfo {
   readonly availability: EngineDescriptor['availability'];
   readonly runtimeKind: EngineDescriptor['runtimeKind'];
   readonly supportedDeviceProfiles: readonly string[];
+  readonly templateDeviceProfiles: readonly string[];
   readonly isProductionReady: boolean;
   readonly description: string;
   readonly allowedImports: readonly string[];
@@ -593,6 +594,7 @@ export function listSupportedEngines(options?: { deviceProfile?: string }): read
     availability: desc.availability,
     runtimeKind: desc.runtimeKind,
     supportedDeviceProfiles: desc.supportedDeviceProfiles,
+    templateDeviceProfiles: desc.templateDeviceProfiles,
     isProductionReady: desc.availability.publicPublish === 'ready',
     description: desc.description,
     allowedImports: desc.allowedImports,
@@ -670,8 +672,8 @@ export function getGameTemplate(options: {
   const deviceProfile = profile.id;
   // Device compatibility is declared beside the engine template, not inferred from engine family.
   // Fail closed rather than hand an agent an incompatible starter for a profile without a runtime path.
-  if (!desc.supportedDeviceProfiles.includes(profile.id)) {
-    throw new Error(`No maintained ${desc.name} starter/runtime output path for device profile "${profile.id}"`);
+  if (!desc.templateDeviceProfiles.includes(profile.id)) {
+    throw new Error(`No maintained ${desc.name} starter template for device profile "${profile.id}"`);
   }
   const output = describeDeviceOutput(profile);
   const gameId = options.gameId || '00000000-0000-4000-8000-000000000001';
@@ -756,7 +758,8 @@ export function getAgentCodingInstructions(engineId?: EngineId, deviceProfile?: 
     `Private build: ${selectedEngine.availability.privateBuild}`,
     `Owner preview: ${selectedEngine.availability.ownerPreview}`,
     `Public publish: ${selectedEngine.availability.publicPublish}`,
-    `Supported device profiles: ${selectedEngine.supportedDeviceProfiles.join(', ') || 'none'}`,
+    `Runtime-supported device profiles: ${selectedEngine.supportedDeviceProfiles.join(', ') || 'none'}`,
+    `Template-supported device profiles: ${selectedEngine.templateDeviceProfiles.join(', ') || 'none'}`,
   ].join('; ');
   const audioGuidance = selectedEngine.id === 'kaplay'
     ? `## Built-In Hybrid Sound Bank & Procedural Audio

@@ -125,7 +125,7 @@ export default function AIGameBuilder() {
         {listV2HardwareProfiles().map(profile => (
           <div key={profile.id} className="flex items-center justify-between gap-3 rounded-md border border-separator px-3 py-2 text-xs">
             <span>{profile.id} · {profile.display.width}×{profile.display.height} · {profile.display.indexedColors} colors</span>
-            <span className={ENGINE_REGISTRY.kaplay.supportedDeviceProfiles.includes(profile.id) ? 'text-success' : 'text-muted'}>
+            <span className={ENGINE_REGISTRY.kaplay.templateDeviceProfiles.includes(profile.id) ? 'text-success' : 'text-muted'}>
               {ENGINE_REGISTRY.kaplay.supportedDeviceProfiles.includes(profile.id) ? 'Authoring target' : 'Template pending'}
             </span>
           </div>

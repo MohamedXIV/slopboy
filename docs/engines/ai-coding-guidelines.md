@@ -26,7 +26,7 @@ Do not copy a device's resolution, palette size, controls, engine version or sup
 
 | Engine | Version | Runtime kind | Template | Private build | Owner preview | Public publish |
 | --- | --- | --- | --- | --- | --- | --- |
-| KAPLAY | `3001.0.19` | Game framework | Ready | Ready | Blocked | Blocked |
+| KAPLAY | `3001.0.19` | Game framework | Ready (1000 only) | Ready | Blocked | Blocked |
 | Phaser 4 | `4.2.1` | Game framework | Planned | Planned | Planned | Blocked |
 | PixiJS 8 | `8.21.0` | Renderer; gameplay kit required | Planned | Planned | Planned | Blocked |
 | Pixel V1 | `0.1.0` | Legacy runtime | Legacy only | Legacy only | Legacy only | Legacy only |
