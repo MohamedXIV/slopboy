@@ -611,10 +611,6 @@ export function getEngineCapabilities(options: { engineId: string; deviceProfile
   if (!desc) {
     throw new Error(`Unknown engineId "${options.engineId}". Supported engines: ${Object.keys(ENGINE_REGISTRY).join(', ')}`);
   }
-  if (desc.availability.template === 'planned' || desc.availability.template === 'blocked') {
-    throw new Error(`ENGINE_NOT_READY: ${desc.name} does not have a maintained authoring template yet`);
-  }
-
   const profile = resolveDeviceProfile(options.deviceProfile);
   const output = describeDeviceOutput(profile);
   const guidelines = [
