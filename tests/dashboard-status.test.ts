@@ -125,3 +125,12 @@ test('#34 client labels and relative timestamps format predictably', () => {
   assert.equal(formatRelativeOrDate('2026-12-28T11:45:00.000Z', base), '15m ago');
   assert.equal(formatRelativeOrDate('2026-12-28T09:00:00.000Z', base), '3h ago');
 });
+
+
+test('dashboard search can find a revision by its target device profile', () => {
+  const game: DashboardGame = {
+    ...REJECTED_REVISION_GAME,
+    latestRevision: {...REJECTED_REVISION_GAME.latestRevision!, deviceProfile: 'slopboy-wide'},
+  };
+  assert.deepEqual(filterDashboardGames([game], 'all', 'slopboy-wide'), [game]);
+});

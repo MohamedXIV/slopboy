@@ -13,7 +13,7 @@ Do not duplicate those registries in prompts, skills, pages or connectors. Read 
 
 A cartridge declares three independent choices:
 
-1. **Device profile** — logical width, height, indexed color count, aspect ratio and physical controls.
+1. **Device profile** — logical width, height, indexed color count, aspect ratio and physical controls. Each engine declares its maintained target profiles in `supportedDeviceProfiles`.
 2. **Engine/runtime** — a pinned framework or renderer adapter and exact version.
 3. **Rendering mode** — 2D, 3D or hybrid implementation details supported by that adapter.
 

@@ -217,6 +217,7 @@ export function filterDashboardGames(
       outcome.label,
       game.latestRevision?.engineId ?? '',
       game.latestRevision?.engineVersion ?? '',
+      game.latestRevision?.deviceProfile ?? '',
     ]
       .join(' ')
       .toLowerCase();

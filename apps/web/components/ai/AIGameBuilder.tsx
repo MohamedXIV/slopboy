@@ -136,7 +136,7 @@ export default function AIGameBuilder() {
         {Object.values(ENGINE_REGISTRY).map(engine => (
           <div key={engine.id} className="flex items-center justify-between gap-3 rounded-md border border-separator px-3 py-2 text-xs">
             <span>{engine.name} · {engine.version}</span>
-            <span className="text-muted">{engine.availability.template === 'ready' ? 'Template ready' : engine.availability.template === 'legacy-only' ? 'Legacy only' : 'Planned'}</span>
+            <span className="text-muted">{engine.availability.template === 'ready' ? 'Template ready' : engine.availability.template === 'legacy-only' ? 'Legacy only' : 'Planned'} · Preview {engine.availability.ownerPreview}</span>
           </div>
         ))}
       </div>

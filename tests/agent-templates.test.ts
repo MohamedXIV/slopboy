@@ -113,7 +113,7 @@ test('recommendEngine provides genre-based recommendations and alternatives', ()
   assert.equal(minimal.recommendedEngine, 'kaplay', 'Pixel V1 is a legacy compatibility lane');
 });
 
-test('planned frameworks are discoverable but rejected by manifest authoring validation', () => {
+test('planned frameworks are discoverable but rejected by template generation', () => {
   assert.throws(() => getGameTemplate({engineId: 'phaser'}), /ENGINE_NOT_READY|not ready/i);
   assert.throws(() => getGameTemplate({engineId: 'pixi'}), /ENGINE_NOT_READY|not ready/i);
   assert.throws(() => getGameTemplate({engineId: 'kaplay', deviceProfile: 'slopboy-pocket'}), /No maintained KAPLAY starter\/runtime output path/);
