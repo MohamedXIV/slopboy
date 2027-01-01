@@ -91,6 +91,9 @@ test('agent instructions scope imports, audio and palette guidance to the select
   assert.match(kaplay, /160 x 144 pixels/);
   assert.match(kaplay, /four indexed shades/);
 
+  const kaplayPocket = getAgentCodingInstructions('kaplay', 'slopboy-pocket');
+  assert.match(kaplayPocket, /Template for selected profile slopboy-pocket: not available/);
+
   const planned = getAgentCodingInstructions('phaser', 'slopboy-wide');
   assert.match(planned, /Template: planned/);
   assert.match(planned, /Runtime-supported device profiles: none/);

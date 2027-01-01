@@ -763,6 +763,7 @@ export function getAgentCodingInstructions(engineId?: EngineId, deviceProfile?: 
   const selectedEngine = ENGINE_REGISTRY[engineId || 'kaplay'];
   const engineText = `Target Engine: ${selectedEngine.name} (${selectedEngine.version}); runtime kind: ${selectedEngine.runtimeKind}; status: ${selectedEngine.status}.`;
   const allowedImports = selectedEngine.allowedImports.map(name => `'${name}'`).join(', ');
+  const templateAvailableForProfile = selectedEngine.templateDeviceProfiles.includes(profile.id);
   const engineReadiness = [
     `Template: ${selectedEngine.availability.template}`,
     `Private build: ${selectedEngine.availability.privateBuild}`,
@@ -770,6 +771,7 @@ export function getAgentCodingInstructions(engineId?: EngineId, deviceProfile?: 
     `Public publish: ${selectedEngine.availability.publicPublish}`,
     `Runtime-supported device profiles: ${selectedEngine.supportedDeviceProfiles.join(', ') || 'none'}`,
     `Template-supported device profiles: ${selectedEngine.templateDeviceProfiles.join(', ') || 'none'}`,
+    `Template for selected profile ${profile.id}: ${templateAvailableForProfile ? 'available' : 'not available'}`,
   ].join('; ');
   const audioGuidance = selectedEngine.id === 'kaplay'
     ? `## Built-In Hybrid Sound Bank & Procedural Audio
@@ -793,7 +795,7 @@ ${describeSoundBankForGuide()}`
 
 ${engineText}
 Readiness: ${engineReadiness}
-Do not author with this engine unless its template availability is ready (or the user explicitly requests a legacy compatibility lane).
+Do not author with this engine/profile unless the template is ready AND the selected profile is in its template-supported profile list (or the user explicitly requests a legacy compatibility lane).
 
 ## Virtual Console Hardware Specification (Hard Boundaries)
 1. Logical Display: ${output.width} x ${output.height} pixels. Aspect ratio ${output.aspectRatio}.
