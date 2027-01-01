@@ -28,6 +28,7 @@ export function inspectPrivateSource(input: unknown, project?: {path: string; lo
       Buffer.from(source, 'utf8').toString('utf8') !== source)
     return rejected('Paste valid UTF-8 source between 1 and 65,536 bytes.');
   if (/^\s*</.test(source)) return rejected('Paste a game module instead of an HTML page.');
+  if (source.includes('__SLOPBOY_KAPLAY_ENGINE_MODULE_V1__')) return rejected('Remove reserved Slopboy runtime linker markers from source.');
   if (EMBEDDED_SECRET_PATTERNS.some(pattern => pattern.test(source)))
     return rejected('Remove hardcoded secrets or credentials from game source.');
   const entrypoint = project?.path ?? (language === 'typescript' ? 'src/game.ts' : 'src/game.js');

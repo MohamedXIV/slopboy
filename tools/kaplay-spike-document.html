@@ -145,8 +145,18 @@ window.addEventListener("message", async event => {
       } else {
         paletteLut = null;
       }
-      const imported = await loadModule(engineSource);
-      const cart = await loadModule(cartridgeSource);
+      const engineUrl = URL.createObjectURL(new Blob([engineSource], {type:"text/javascript"}));
+      let imported, cart;
+      try {
+        imported = await import(engineUrl);
+        const linkerMarker = '"__SLOPBOY_KAPLAY_ENGINE_MODULE_V1__"';
+        const linkedCartridge = cartridgeSource.includes(linkerMarker)
+          ? cartridgeSource.replaceAll(linkerMarker, JSON.stringify(engineUrl))
+          : cartridgeSource;
+        cart = await loadModule(linkedCartridge);
+      } finally {
+        URL.revokeObjectURL(engineUrl);
+      }
       if (typeof imported.default !== "function" || typeof cart.default !== "function") throw Error("Missing KAPLAY entrypoint");
       const isSafeSave = (val) => typeof val === "string" && !val.includes("\0") && new TextEncoder().encode(val).byteLength <= 8192;
       let storedSave = isSafeSave(message.save) ? message.save : null;

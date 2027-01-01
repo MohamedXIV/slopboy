@@ -18,6 +18,34 @@ export const MAX_COMPILED_BUNDLE_BYTES = 128 * 1024;
 export const MAX_RAW_INPUT_BYTES = 256 * 1024;
 export const DEFAULT_BUILD_TIMEOUT_MS = 4000;
 
+/** Rewritten only from validated static KAPLAY import declarations. */
+export const PRIVATE_KAPLAY_IMPORT_SENTINEL = '__SLOPBOY_KAPLAY_ENGINE_MODULE_V1__';
+
+function linkApprovedKaplayImports(compiledJs: string): string {
+  const sourceFile = ts.createSourceFile('dist/game.js', compiledJs, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS);
+  const transformed = ts.transform(sourceFile, [context => {
+    const factory = context.factory;
+    const visit = (node: ts.Node): ts.VisitResult<ts.Node> => {
+      if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text === 'kaplay') {
+        return factory.updateImportDeclaration(node, node.modifiers, node.importClause,
+          factory.createStringLiteral(PRIVATE_KAPLAY_IMPORT_SENTINEL), node.attributes);
+      }
+      if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) &&
+          node.moduleSpecifier.text === 'kaplay') {
+        return factory.updateExportDeclaration(node, node.modifiers, node.isTypeOnly, node.exportClause,
+          factory.createStringLiteral(PRIVATE_KAPLAY_IMPORT_SENTINEL), node.attributes);
+      }
+      return ts.visitEachChild(node, visit, context);
+    };
+    return root => ts.visitNode(root, visit) as ts.SourceFile;
+  }]);
+  try {
+    return ts.createPrinter({newLine: ts.NewLineKind.LineFeed}).printFile(transformed.transformed[0] as ts.SourceFile).trim() + '\n';
+  } finally {
+    transformed.dispose();
+  }
+}
+
 export interface BuildDiagnostic {
   readonly message: string;
   readonly line?: number;
@@ -149,8 +177,8 @@ export function buildPrivateSourceBundle(input: unknown): PrivateSourceBuildResu
     };
   }
 
-  const compiledJs = transpiled.outputText.replace(/\r\n?/g, '\n').trim() + '\n';
-  if (Buffer.byteLength(compiledJs, 'utf8') > MAX_COMPILED_BUNDLE_BYTES) {
+  const transpiledJs = transpiled.outputText.replace(/\r\n?/g, '\n').trim() + '\n';
+  if (Buffer.byteLength(transpiledJs, 'utf8') > MAX_COMPILED_BUNDLE_BYTES) {
     return {
       status: 'failed',
       code: 'OUTPUT_LIMIT',
@@ -172,6 +200,13 @@ export function buildPrivateSourceBundle(input: unknown): PrivateSourceBuildResu
         column: item.column,
       })),
     };
+  }
+
+  // Resolve approved KAPLAY imports at preview time to the pinned engine blob URL.
+  const compiledJs = linkApprovedKaplayImports(transpiledJs);
+  if (Buffer.byteLength(compiledJs, 'utf8') > MAX_COMPILED_BUNDLE_BYTES) {
+    return { status: 'failed', code: 'OUTPUT_LIMIT',
+      diagnostics: [{ message: `Linked compiled bundle exceeded ${MAX_COMPILED_BUNDLE_BYTES} bytes.` }] };
   }
 
   const baseBundle: Omit<PrivateSourceBundle, 'bundleDigest'> = {

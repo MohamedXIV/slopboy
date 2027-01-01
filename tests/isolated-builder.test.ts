@@ -8,6 +8,7 @@ import {
   verifyPrivateSourceBundle,
   PRIVATE_BUNDLE_FORMAT,
   MAX_RAW_INPUT_BYTES,
+  PRIVATE_KAPLAY_IMPORT_SENTINEL,
 } from '../packages/cartridge/src/isolated-builder.ts';
 import { PRIVATE_SOURCE_TEMPLATE } from '../packages/cartridge/src/private-source-template.ts';
 
@@ -45,6 +46,8 @@ test('buildPrivateSourceBundle produces reproducible SHA-256 digests across buil
   assert.equal(lf.bundle.bundleDigest, crlf.bundle.bundleDigest);
   assert.ok(/^[0-9a-f]{64}$/.test(lf.bundle.bundleDigest));
   assert.ok(verifyPrivateSourceBundle(lf.bundle));
+  assert.ok(lf.bundle.compiledJs.includes(`from "${PRIVATE_KAPLAY_IMPORT_SENTINEL}"`));
+  assert.ok(!lf.bundle.compiledJs.includes('from "kaplay"'));
 });
 
 test('verifyPrivateSourceBundle detects tampered output or digest', () => {
@@ -52,6 +55,19 @@ test('verifyPrivateSourceBundle detects tampered output or digest', () => {
   if (built.status !== 'ready') throw new Error(`Expected ready, got ${built.code}`);
 
   assert.equal(verifyPrivateSourceBundle(built.bundle), true);
+  const namespaceImport = buildPrivateSourceBundle(validInput(`
+import * as K from 'kaplay';
+export default function setup() { return K; }
+`));
+  if (namespaceImport.status !== 'ready') throw new Error(`Expected namespace import build, got ${namespaceImport.code}`);
+  assert.ok(namespaceImport.bundle.compiledJs.includes(`from "${PRIVATE_KAPLAY_IMPORT_SENTINEL}"`));
+
+  const reExport = buildPrivateSourceBundle(validInput(`
+export { default as K } from 'kaplay';
+export default function setup() { return K; }
+`));
+  if (reExport.status !== 'ready') throw new Error(`Expected re-export build, got ${reExport.code}`);
+  assert.ok(reExport.bundle.compiledJs.includes(`from "${PRIVATE_KAPLAY_IMPORT_SENTINEL}"`));
   assert.equal(
     verifyPrivateSourceBundle({ ...built.bundle, compiledJs: built.bundle.compiledJs + '// tampered\n' }),
     false,
