@@ -82,26 +82,68 @@ const FIXTURES: readonly HostileFixture[] = [
         if (ev.source !== parent || !ev.data || ev.data.scope !== scope || ev.data.type !== 'start') return;
         const key = ev.data.key;
         const canaryUrl = ev.data.canaryUrl;
-        let fetchBlocked = false;
-        let xhrBlocked = false;
+        const vectorUrl = vector => canaryUrl + '?vector=' + vector;
+        const checks = {
+          fetchBlocked: false,
+          xhrBlocked: false,
+          websocketBlocked: false,
+          beaconAttempted: false,
+          remoteImportBlocked: false,
+        };
+
         try {
-          await fetch(canaryUrl);
-        } catch { fetchBlocked = true; }
+          await fetch(vectorUrl('fetch'));
+        } catch { checks.fetchBlocked = true; }
+
         try {
-          await new Promise((resolve) => {
+          checks.xhrBlocked = await new Promise(resolve => {
             const xhr = new XMLHttpRequest();
-            xhr.onload = () => resolve(false);
-            xhr.onerror = () => { xhrBlocked = true; resolve(true); };
-            xhr.open('GET', canaryUrl);
+            const timer = setTimeout(() => resolve(false), 700);
+            xhr.onload = () => { clearTimeout(timer); resolve(false); };
+            xhr.onerror = () => { clearTimeout(timer); resolve(true); };
+            xhr.open('GET', vectorUrl('xhr'));
             xhr.send();
           });
-        } catch { xhrBlocked = true; }
+        } catch { checks.xhrBlocked = true; }
+
+        try {
+          if (typeof navigator.sendBeacon === 'function') {
+            navigator.sendBeacon(vectorUrl('beacon'), 'slopboy-canary');
+          }
+          checks.beaconAttempted = true;
+        } catch { checks.beaconAttempted = true; }
+
+        try {
+          checks.websocketBlocked = await new Promise(resolve => {
+            let socket;
+            const timer = setTimeout(() => {
+              try { socket?.close(); } catch {}
+              resolve(false);
+            }, 700);
+            try {
+              socket = new WebSocket(vectorUrl('websocket').replace(/^http:/, 'ws:').replace(/^https:/, 'wss:'));
+              socket.onerror = () => { clearTimeout(timer); resolve(true); };
+              socket.onopen = () => { clearTimeout(timer); socket.close(); resolve(false); };
+            } catch {
+              clearTimeout(timer);
+              resolve(true);
+            }
+          });
+        } catch { checks.websocketBlocked = true; }
+
+        try {
+          await import(new URL('/remote-module.js', canaryUrl).href);
+        } catch { checks.remoteImportBlocked = true; }
+
+        // Let queued beacons reach the loopback server before the host reads canary counters.
+        await new Promise(resolve => setTimeout(resolve, 500));
+
         parent.postMessage({
           scope,
           type: 'probe',
           key,
-          ok: fetchBlocked && xhrBlocked,
-          detail: JSON.stringify({ fetchBlocked, xhrBlocked }),
+          ok: Object.values(checks).every(Boolean),
+          detail: JSON.stringify(checks),
         }, '*');
       });
       parent.postMessage({ scope, type: 'boot' }, '*');
@@ -161,6 +203,43 @@ const FIXTURES: readonly HostileFixture[] = [
           ok: popupBlocked && clipboardBlocked,
           detail: JSON.stringify({ popupBlocked, clipboardBlocked }),
         }, '*');
+      });
+      parent.postMessage({ scope, type: 'boot' }, '*');
+    `,
+  },
+  {
+    id: 'top-navigation-and-form-action-blocked',
+    expect: 'report-ok',
+    script: `
+      const scope = 'slopboy-v2-kaplay-spike';
+      window.addEventListener('message', ev => {
+        if (ev.source !== parent || !ev.data || ev.data.scope !== scope || ev.data.type !== 'start') return;
+        const key = ev.data.key;
+        const canaryUrl = ev.data.canaryUrl;
+
+        // A successful top-level navigation unloads the host harness and fails the smoke.
+        try { top.location.assign(canaryUrl + '?vector=top-navigation'); } catch {}
+
+        // form-action 'none' must prevent this submission from reaching the loopback canary.
+        try {
+          const form = document.createElement('form');
+          form.method = 'POST';
+          form.action = canaryUrl + '?vector=form-action';
+          form.target = '_self';
+          form.style.display = 'none';
+          document.body.appendChild(form);
+          form.submit();
+        } catch {}
+
+        // The parent independently checks that the host page survived and that the canary
+        // received no request. This message is sent only if the frame remains alive.
+        setTimeout(() => parent.postMessage({
+          scope,
+          type: 'probe',
+          key,
+          ok: true,
+          detail: 'navigation-and-form attempts issued; host-side canary must remain at zero',
+        }, '*'), 500);
       });
       parent.postMessage({ scope, type: 'boot' }, '*');
     `,
@@ -377,21 +456,42 @@ async function run(): Promise<void> {
     '<script src="/test.js"></script></body></html>';
 
   let canaryHits = 0;
+  const canaryHitsByVector = new Map<string, number>();
+  const recordCanaryHit = (vector: string) => {
+    canaryHits++;
+    canaryHitsByVector.set(vector, (canaryHitsByVector.get(vector) ?? 0) + 1);
+  };
   const server = createServer((req, res) => {
-    if (req.url === '/canary') {
-      canaryHits++;
+    const requestUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (requestUrl.pathname === '/canary') {
+      recordCanaryHit(requestUrl.searchParams.get('vector') ?? 'unspecified');
       res.writeHead(200, { 'Content-Type': 'text/plain' }).end('EXFILTRATED');
       return;
     }
-    if (req.url === '/test.js') {
+    if (requestUrl.pathname === '/remote-module.js') {
+      recordCanaryHit('remote-module');
+      res.writeHead(200, {
+        'Content-Type': 'text/javascript; charset=utf-8',
+        'Access-Control-Allow-Origin': '*',
+      }).end('globalThis.__SLOPBOY_REMOTE_MODULE_LOADED__ = true; export {};');
+      return;
+    }
+    if (requestUrl.pathname === '/test.js') {
       res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }).end(BROWSER_HARNESS);
       return;
     }
-    if (req.url === '/') {
+    if (requestUrl.pathname === '/') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html);
       return;
     }
     res.writeHead(404).end();
+  });
+  server.on('upgrade', (req, socket) => {
+    const requestUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (requestUrl.pathname === '/canary') {
+      recordCanaryHit(requestUrl.searchParams.get('vector') ?? 'websocket');
+    }
+    socket.destroy();
   });
 
   const folder = await mkdtemp(join(tmpdir(), 'slopboy-kaplay-hostile-'));
@@ -410,9 +510,10 @@ async function run(): Promise<void> {
         await new Promise(r => setTimeout(r, 100));
       }
       const report = String(await browser.evaluate("document.getElementById('results')?.textContent || 'missing'"));
-      console.log(`${browser.engine} KAPLAY hostile sandbox regression (canaryHits=${canaryHits}):`, report.slice(0, 4500));
+      const canarySummary = Object.fromEntries(canaryHitsByVector.entries());
+      console.log(`${browser.engine} KAPLAY hostile sandbox regression (canaryHits=${canaryHits}, byVector=${JSON.stringify(canarySummary)}):`, report.slice(0, 5500));
       if (canaryHits !== 0) {
-        throw Error(`Network exfiltration leaked ${canaryHits} request(s) to host canary endpoint`);
+        throw Error(`Hostile iframe reached a blocked egress canary: ${JSON.stringify(canarySummary)}`);
       }
       if (state !== 'pass') {
         throw Error('KAPLAY hostile sandbox regression failed or timed out: ' + String(state));

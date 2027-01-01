@@ -26,8 +26,9 @@ Untrusted game JavaScript never executes in the Slopboy app origin, Next.js serv
 | Attack Vector | Unit Coverage (`tests/kaplay-hostile-sandbox.test.ts`) | Real Browser Smoke (`tools/kaplay-hostile-browser-smoke.ts`) |
 | --- | --- | --- |
 | Origin, cookie, DOM & `localStorage` escape | CSP & `allow-scripts` static invariant | `origin-cookie-dom-escape` (verifies `null` origin, canary cookie & host secret inaccessible) |
-| Network exfiltration (`fetch` / `XMLHttpRequest`) | `connect-src 'none'` mandatory check | `network-exfil-blocked` (verifies 0 hits on loopback `/canary`) |
+| Network exfiltration (`fetch` / XHR / WebSocket / `sendBeacon`) and remote module imports | `connect-src 'none'` and `script-src` policy invariants | `network-exfil-blocked` (verifies rejection plus 0 loopback canary / upgrade hits for each vector) |
 | Worker spawn escape | `worker-src 'none'` mandatory check | `worker-spawn-blocked` |
+| Top-level navigation & form submission | Sandbox omits `allow-top-navigation`; CSP `form-action 'none'` | `top-navigation-and-form-action-blocked` (host harness must survive and canary remain untouched) |
 | Popup & clipboard access | No `allow-popups` | `popup-and-clipboard-blocked` |
 | Channel / key / scope spoofing | Pre-boot, wrong-key, wrong-scope rejection | `spoofed-key-rejected` |
 | Forged `ready` (`opaque: false`, wrong dims) | Fail-closed termination | `forged-opaque-false-terminated` (verifies iframe removed from DOM) |
