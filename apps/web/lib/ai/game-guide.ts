@@ -69,7 +69,7 @@ export function getGameGuideContract() {
 export function getGameGuideMarkdown(): string {
   const guide = getGameGuideContract();
   const engineRows = guide.engines.map(engine =>
-    `| \`${engine.id}\` | \`${engine.version}\` | ${engine.status} | ${engine.availability.template} | ${engine.availability.privateBuild} | ${engine.availability.ownerPreview} | ${engine.availability.publicPublish} | ${engine.supportedDeviceProfiles.join(', ') || 'none'} | ${engine.allowedImports.map(name => `\`${name}\``).join(', ')} |
+    `| \`${engine.id}\` | \`${engine.version}\` | ${engine.status} | ${engine.availability.template} | ${engine.availability.privateBuild} | ${engine.availability.ownerPreview} | ${engine.availability.publicPublish} | ${engine.supportedDeviceProfiles.join(', ') || 'none'} | ${engine.allowedImports.map(name => `\`${name}\``).join(', ')} |` 
   ).join('\n');
 
   return `# Slopboy game guide for ChatGPT, Claude and other AI assistants
