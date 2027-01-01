@@ -117,7 +117,7 @@ ${describeSoundBankForGuide()}
 
 These are creative starting points — feel free to bend or break them whenever your game calls for a distinct personality:
 
-- `Indexed-color storytelling:** Use the selected device's ${guide.device.display.indexedColors} indexed colors deliberately. A clear luminance hierarchy helps preserve readability, but you can invert it for dark atmospheric caves, stark silhouettes, procedural dithering, or bold minimalist typography.
+- **Indexed-color storytelling:** Use the selected device's ${guide.device.display.indexedColors} indexed colors deliberately. A clear luminance hierarchy helps preserve readability, but you can invert it for dark atmospheric caves, stark silhouettes, procedural dithering, or bold minimalist typography.
 - **Readable tiny art:** Keep key interactive sprites chunky and readable (around \`8×8\` pixels or larger), keep \`crisp: true\`, and keep any HUD compact so it never crowds the playfield.
 - **Tactile polish:** A complete flow (\`title → playing → paused (START) → gameover/win\` with instant \`A\`/\`START\` restart), clamped \`dt\` (\`Math.min(k.dt(), 0.05)\`), edge-triggered button checks, and small game-feel touches — coyote time, input buffering, brief hit-stop, light \`k.shake()\`, pixel particle bursts, or rising \`playSfx\` pitch on combos — make tiny games feel alive.
 
