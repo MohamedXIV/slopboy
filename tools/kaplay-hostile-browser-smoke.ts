@@ -486,7 +486,9 @@ async function run(): Promise<void> {
       recordCanaryHit(requestUrl.searchParams.get('vector') ?? 'websocket');
     }
     socket.destroy();
-  });  const folder = await mkdtemp(join(tmpdir(), 'slopboy-kaplay-hostile-'));
+  });
+
+  const folder = await mkdtemp(join(tmpdir(), 'slopboy-kaplay-hostile-'));
   try {
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
