@@ -8,7 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {Alert, Button, Card, Chip, Spinner} from '@heroui/react';
-import {V2_DEVICE_1000, V2_LCD_PALETTES, type V2PaletteId} from '@slopboy/hardware/v2';
+import {V2_DEVICE_1000, getV2DeviceShowcase, getV2HardwareProfile} from '@slopboy/hardware/v2';
 import {rasterizeFrame} from '@slopboy/runtime/protocol';
 import {HostSession, type HostAudioTone, type InputName} from '@slopboy/runtime/host-api';
 import {createSlopboySoundEngine, type HostSfxRequest, type SlopboySoundEngine} from '@slopboy/runtime/sound-bank';
@@ -77,9 +77,9 @@ export default function PrivateKaplayPreview({
   const soundEngineRef = useRef<SlopboySoundEngine | null>(null);
   const heldRef = useRef(new Set<InputName>());
   const lastFrameRef = useRef<Uint8Array | null>(null);
-  const paletteRef = useRef<V2PaletteId>('moss');
+  const paletteRef = useRef<string>('moss');
 
-  const [palette, setPalette] = useState<V2PaletteId>('moss');
+  const [palette, setPalette] = useState<string>('moss');
   const [buildState, setBuildState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [buildMeta, setBuildMeta] = useState<{
     title: string;
@@ -95,6 +95,13 @@ export default function PrivateKaplayPreview({
   const [diagnostics, setDiagnostics] = useState<KaplayDiagnostics | null>(null);
   const [bootNonce, setBootNonce] = useState(0);
 
+  const activeHardware = buildMeta
+    ? getV2HardwareProfile(buildMeta.bundle.deviceProfile) ?? V2_DEVICE_1000
+    : V2_DEVICE_1000;
+  const activeShowcase = getV2DeviceShowcase(activeHardware.id);
+  const activePalettes = activeShowcase?.palettes ?? [];
+  const activePalette = activePalettes.find((item) => item.id === palette) ?? activePalettes[0];
+
   const triggerReload = useCallback(() => {
     setBuildState('loading');
     setBuildError('');
@@ -106,24 +113,29 @@ export default function PrivateKaplayPreview({
 
   const paint = useCallback((pixels: Uint8Array) => {
     const ctx = canvasRef.current?.getContext('2d', {alpha: false});
-    if (!ctx) return;
+    const selectedPalette = activePalettes.find((item) => item.id === paletteRef.current) ?? activePalette;
+    if (!ctx || !selectedPalette) return;
     ctx.imageSmoothingEnabled = false;
     ctx.putImageData(
       rasterizeFrame(
         pixels,
-        V2_DEVICE_1000.display.width,
-        V2_DEVICE_1000.display.height,
-        V2_LCD_PALETTES[paletteRef.current].colors,
+        activeHardware.display.width,
+        activeHardware.display.height,
+        selectedPalette.colors,
       ),
       0,
       0,
     );
-  }, []);
+  }, [activeHardware, activePalettes, activePalette]);
 
   useEffect(() => {
     paletteRef.current = palette;
     if (lastFrameRef.current) paint(lastFrameRef.current);
   }, [palette, paint]);
+
+  useEffect(() => {
+    if (activeShowcase) setPalette(activeShowcase.defaultPaletteId);
+  }, [buildMeta?.bundle.deviceProfile]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -207,7 +219,7 @@ export default function PrivateKaplayPreview({
         const host = new HostSession({
           gameId,
           revisionId: buildMeta.revisionId,
-          hardware: V2_DEVICE_1000,
+          hardware: activeHardware,
           adapter,
           saveDriver: browserSaveDriver,
           onFrame: (pixels) => {
@@ -406,11 +418,11 @@ export default function PrivateKaplayPreview({
         <div className="relative mx-auto flex w-full max-w-[420px] flex-col items-center gap-4 rounded-2xl border border-border bg-[#172528] p-5">
           <canvas
             ref={canvasRef}
-            width={V2_DEVICE_1000.display.width}
-            height={V2_DEVICE_1000.display.height}
-            aria-label="Private KAPLAY game preview screen (160 by 144, 4 shades)"
+            width={activeHardware.display.width}
+            height={activeHardware.display.height}
+            aria-label={`Private KAPLAY game preview screen (${activeHardware.display.width} by ${activeHardware.display.height}, ${activeHardware.display.indexedColors} colors)`}
             className="w-full rounded-lg border border-white/10 bg-[#dce9b1]"
-            style={{aspectRatio: '160 / 144', imageRendering: 'pixelated'}}
+            style={{aspectRatio: `${activeHardware.display.width} / ${activeHardware.display.height}`, imageRendering: 'pixelated'}}
           />
           <div className="flex flex-wrap justify-center gap-2">
             {CONTROLS.map((ctrl) => (
@@ -428,15 +440,15 @@ export default function PrivateKaplayPreview({
 
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono text-xs text-muted uppercase">LCD Palette:</span>
-          {(Object.keys(V2_LCD_PALETTES) as V2PaletteId[]).map((id) => (
+          {activePalettes.map((item) => (
             <Button
-              key={id}
+              key={item.id}
               type="button"
               size="sm"
-              variant={palette === id ? 'primary' : 'ghost'}
-              onPress={() => setPalette(id)}
+              variant={palette === item.id ? 'primary' : 'ghost'}
+              onPress={() => setPalette(item.id)}
             >
-              {V2_LCD_PALETTES[id].name}
+              {item.name}
             </Button>
           ))}
         </div>
@@ -487,7 +499,8 @@ export default function PrivateKaplayPreview({
           </p>
           <div
             ref={sandboxRef}
-            className="relative h-[144px] w-[160px] overflow-hidden rounded border border-border bg-black"
+            className="relative overflow-hidden rounded border border-border bg-black"
+            style={{width: activeHardware.display.width, height: activeHardware.display.height}}
           />
         </Card>
       </div>
