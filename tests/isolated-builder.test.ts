@@ -18,6 +18,8 @@ const VALID_TS_SOURCE = `
 import kaplay from 'kaplay';
 
 export default function setup(kInit: typeof kaplay, canvas: HTMLCanvasElement) {
+  const runtime = kaplay;
+  void runtime;
   const k = kInit({ canvas, width: 160, height: 144, global: false });
   return {
     setInput() {},
@@ -97,6 +99,12 @@ test('buildPrivateSourceBundle fails closed on malformed, unsafe, and oversized 
   );
   if (forbiddenImport.status !== 'failed') throw new Error('Expected forbidden import to fail');
   assert.equal(forbiddenImport.code, 'VALIDATION_FAILED');
+
+  const reservedLinkerMarker = buildPrivateSourceBundle(
+    validInput(`import kaplay from 'kaplay';\nconst marker = '__SLOPBOY_KAPLAY_ENGINE_MODULE_V1__';\nexport default function setup() { return marker; }`),
+  );
+  if (reservedLinkerMarker.status !== 'failed') throw new Error('Expected reserved linker marker to fail');
+  assert.equal(reservedLinkerMarker.code, 'VALIDATION_FAILED');
 
   const forbiddenFetch = buildPrivateSourceBundle(
     validInput(`export default function setup() { return fetch('https://evil.example'); }`),
