@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -99,7 +100,10 @@ export default function PrivateKaplayPreview({
     ? getV2HardwareProfile(buildMeta.bundle.deviceProfile) ?? V2_DEVICE_1000
     : V2_DEVICE_1000;
   const activeShowcase = getV2DeviceShowcase(activeHardware.id);
-  const activePalettes = activeShowcase?.palettes ?? [];
+  const activePalettes = useMemo(() => activeShowcase?.palettes ?? [], [activeShowcase]);
+  const activePaletteId = activePalettes.some((item) => item.id === palette)
+    ? palette
+    : activeShowcase?.defaultPaletteId ?? activePalettes[0]?.id ?? '';
 
   const triggerReload = useCallback(() => {
     setBuildState('loading');
@@ -130,13 +134,9 @@ export default function PrivateKaplayPreview({
   }, [activeHardware, activePalettes, activeShowcase]);
 
   useEffect(() => {
-    paletteRef.current = palette;
+    paletteRef.current = activePaletteId;
     if (lastFrameRef.current) paint(lastFrameRef.current);
-  }, [palette, paint]);
-
-  useEffect(() => {
-    if (activeShowcase) setPalette(activeShowcase.defaultPaletteId);
-  }, [activeShowcase, buildMeta?.bundle.deviceProfile]);
+  }, [activePaletteId, paint]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -266,7 +266,7 @@ export default function PrivateKaplayPreview({
       sessionRef.current = null;
       if (active) void active.dispose();
     };
-  }, [buildState, buildMeta, gameId, paint]);
+  }, [buildState, buildMeta, gameId, paint, activeHardware]);
 
   const syncButtons = useCallback(() => {
     sessionRef.current?.setButtons([...heldRef.current]);
@@ -446,7 +446,7 @@ export default function PrivateKaplayPreview({
               key={item.id}
               type="button"
               size="sm"
-              variant={palette === item.id ? 'primary' : 'ghost'}
+              variant={activePaletteId === item.id ? 'primary' : 'ghost'}
               onPress={() => setPalette(item.id)}
             >
               {item.name}
