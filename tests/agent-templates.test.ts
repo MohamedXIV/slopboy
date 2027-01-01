@@ -195,7 +195,7 @@ test('KAPLAY starter templates match every runtime-supported device profile', ()
     assert.match(source, new RegExp(`height: ${device.height},`));
     assert.match(source, new RegExp(`Indexed Colors: ${device.colors} colors`));
     assert.match(source, new RegExp(`const INDEXED_PALETTE = \\[.*\\] as const;`));
-    assert.equal((source.match(/const INDEXED_PALETTE = \\[/)?.length ?? 0), 1);
+    assert.equal((source.match(/const INDEXED_PALETTE = \[/)?.length ?? 0), 1);
     assert.match(source, new RegExp(`k.rect\\(${device.width}, 12\\)`));
     const {hardware} = validateManifestV2(tpl.manifest);
     assert.equal(hardware.display.width, device.width);
