@@ -100,7 +100,6 @@ export default function PrivateKaplayPreview({
     : V2_DEVICE_1000;
   const activeShowcase = getV2DeviceShowcase(activeHardware.id);
   const activePalettes = activeShowcase?.palettes ?? [];
-  const activePalette = activePalettes.find((item) => item.id === palette) ?? activePalettes[0];
 
   const triggerReload = useCallback(() => {
     setBuildState('loading');
@@ -113,7 +112,7 @@ export default function PrivateKaplayPreview({
 
   const paint = useCallback((pixels: Uint8Array) => {
     const ctx = canvasRef.current?.getContext('2d', {alpha: false});
-    const selectedPalette = activePalettes.find((item) => item.id === paletteRef.current) ?? activePalette;
+    const selectedPalette = activePalettes.find((item) => item.id === paletteRef.current) ?? activePalettes[0];
     if (!ctx || !selectedPalette) return;
     ctx.imageSmoothingEnabled = false;
     ctx.putImageData(
@@ -126,7 +125,7 @@ export default function PrivateKaplayPreview({
       0,
       0,
     );
-  }, [activeHardware, activePalettes, activePalette]);
+  }, [activeHardware, activePalettes]);
 
   useEffect(() => {
     paletteRef.current = palette;
@@ -135,7 +134,7 @@ export default function PrivateKaplayPreview({
 
   useEffect(() => {
     if (activeShowcase) setPalette(activeShowcase.defaultPaletteId);
-  }, [buildMeta?.bundle.deviceProfile]);
+  }, [activeShowcase, buildMeta?.bundle.deviceProfile]);
 
   useEffect(() => {
     const controller = new AbortController();
