@@ -26,7 +26,7 @@ import {
   type ManifestAssetDeclaration,
   ManifestError,
 } from './manifest-v2.ts';
-import { V2_DEVICE_1000, getV2HardwareProfile, type V2HardwareProfile } from '../../hardware/src/v2.ts';
+import { V2_DEVICE_1000, V2_DEVICE_SHOWCASE, getV2HardwareProfile, type V2HardwareProfile } from '../../hardware/src/v2.ts';
 import { describeSoundBankForGuide } from '../../runtime/src/sound-bank.ts';
 
 /** Device metadata shared by discovery and AI-facing instructions. */
@@ -662,6 +662,47 @@ export function getEngineCapabilities(options: { engineId: string; deviceProfile
  *
  * Returns a fully typed, validated starter cartridge project for an engine.
  */
+function createKaplayStarterSource(profile: Readonly<V2HardwareProfile>): string {
+  const showcase = V2_DEVICE_SHOWCASE.find(item => item.id === profile.id);
+  const palette = showcase?.palettes.find(item => item.id === showcase.defaultPaletteId);
+  if (!palette || palette.colors.length !== profile.display.indexedColors) {
+    throw new Error(`No complete default indexed palette for ${profile.id}`);
+  }
+  const rgb = (hex: string): readonly [number, number, number] => {
+    const value = hex.replace(/^#/, '');
+    if (!/^[0-9a-f]{6}$/i.test(value)) throw new Error(`Invalid palette color for ${profile.id}`);
+    return [Number.parseInt(value.slice(0, 2), 16), Number.parseInt(value.slice(2, 4), 16), Number.parseInt(value.slice(4, 6), 16)];
+  };
+  const colors = palette.colors.map(rgb);
+  const pick = (index: number) => colors[Math.min(colors.length - 1, Math.round(index * (colors.length - 1) / 3))];
+  const [background, light, dark, ink] = [pick(0), pick(1), pick(2), pick(3)];
+  const {width, height, indexedColors} = profile.display;
+  const replace = (source: string, before: string, after: string) => {
+    if (!source.includes(before)) throw new Error(`KAPLAY starter template drift: missing ${before}`);
+    return source.replace(before, after);
+  };
+  let source = KAPLAY_STARTER_SOURCE;
+  source = replace(source, 'Logical Display: 160x144 pixels.', `Logical Display: ${width}x${height} pixels.`);
+  source = replace(source,
+    'Indexed Colors: 4 shades [Shade 0 BG: (220, 233, 177), Shade 1 Light: (170, 194, 130), Shade 2 Dark: (100, 132, 104), Shade 3 Ink: (40, 72, 62)].',
+    `Indexed Colors: ${indexedColors} colors from the ${showcase?.name ?? profile.id} default palette (${palette.name}).`);
+  source = replace(source, 'width: 160,', `width: ${width},`);
+  source = replace(source, 'height: 144,', `height: ${height},`);
+  source = replace(source, 'background: [220, 233, 177],', `background: [${background.join(', ')}],`);
+  source = replace(source, 'const SHADE_LIGHT = [170, 194, 130] as const;', `const SHADE_LIGHT = [${light.join(', ')}] as const;`);
+  source = replace(source, 'const SHADE_DARK = [100, 132, 104] as const;', `const SHADE_DARK = [${dark.join(', ')}] as const;`);
+  source = replace(source, 'const SHADE_INK = [40, 72, 62] as const;', `const SHADE_INK = [${ink.join(', ')}] as const;`);
+  source = replace(source, 'k.rect(160, 12)', `k.rect(${width}, 12)`);
+  source = replace(source, 'k.pos(0, 132)', `k.pos(0, ${height - 12})`);
+  source = replace(source, 'k.pos(24, 122)', `k.pos(24, ${height - 22})`);
+  source = replace(source, 'k.pos(80, 70)', `k.pos(${Math.floor(width / 2)}, ${Math.floor(height / 2)})`);
+  source = replace(source, 'clamp(player.pos.x + dx, 2, 148)', `clamp(player.pos.x + dx, 2, ${width - 12})`);
+  source = replace(source, 'clamp(player.pos.y + dy, 8, 122)', `clamp(player.pos.y + dy, 8, ${height - 22})`);
+  source = replace(source, 'gem.pos.x = 16 + Math.random() * 128;', `gem.pos.x = 16 + Math.random() * ${width - 32};`);
+  source = replace(source, 'gem.pos.y = 16 + Math.random() * 96;', `gem.pos.y = 16 + Math.random() * ${height - 32};`);
+  return source;
+}
+
 export function getGameTemplate(options: {
   engineId: string;
   deviceProfile?: string;
@@ -691,7 +732,7 @@ export function getGameTemplate(options: {
   const title = options.title || `Starter ${desc.name} Game`;
 
   let entrypoint = 'src/game.ts';
-  let sourceCode = KAPLAY_STARTER_SOURCE;
+  let sourceCode = desc.id === 'kaplay' ? createKaplayStarterSource(profile) : KAPLAY_STARTER_SOURCE;
   let licenseNotice = KAPLAY_LICENSE_NOTICE;
 
   if (desc.id === 'pixel-v1') {
