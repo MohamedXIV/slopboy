@@ -7,10 +7,19 @@ its latest stored source, revision UUID and SHA-256. A source edit appends a new
 immutable revision. Earlier migration 004 source remains readable and marked
 unvalidated until a validated edit is saved.
 
-KAPLAY is experimental for execution. This workflow checks syntax, source limits,
-module references and the template contract. Source checks do not establish that
-a module is safe or buildable. Source is neither compiled nor run. Publication,
-private preview and multi-file/object-storage uploads remain separate gates.
+KAPLAY is experimental for execution. The authenticated Next.js app checks request
+shape and ownership, then sends only the pinned engine/version, language and source
+to a dedicated Neon Function. That Function performs source limits, secret scanning,
+AST/module validation and TypeScript transpilation in a killable child process. The
+Function never evaluates or executes the submitted module, runs package scripts,
+installs player dependencies or reads Slopboy's application database. A verified
+bundle is returned with a deterministic digest; the app verifies the digest and
+binds it to the exact submitted source before returning a preview or saving.
+
+The bundle is still untrusted game content. A successful static build does not
+establish runtime safety or playability. Execution remains a separate browser
+opaque-origin iframe boundary; publishing, public sharing and multi-file/object-
+storage uploads remain separate gates.
 
 PostgreSQL stores the bounded source as durable text under the existing private
 owner/admin access rules. Creation, immutable source, quota enforcement and

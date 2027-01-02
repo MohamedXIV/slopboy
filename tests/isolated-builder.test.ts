@@ -191,8 +191,8 @@ test('owner-only preview build route and manual paste endpoint share the same is
   assert.ok(previewRoute.includes("g.status = 'draft'"));
   assert.ok(previewRoute.includes("u.role <> 'system'"));
   assert.ok(previewRoute.includes('g.owner_id = $1::uuid'));
-  assert.ok(previewRoute.includes('runIsolatedPrivateSourceBuild'));
+  assert.ok(previewRoute.includes('runPrivateSourceBuild'));
 
   // Manual paste (#49) validates through the exact same isolated builder
-  assert.ok(manualRoute.includes('buildPrivateSourceBundle'));
+  assert.ok(manualRoute.includes('runPrivateSourceBuild'));
 });

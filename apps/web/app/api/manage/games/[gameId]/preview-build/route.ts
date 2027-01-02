@@ -1,9 +1,10 @@
 import {neon} from '@neondatabase/serverless';
 import {isGameUuid} from '@slopboy/catalog';
+import {verifyPrivateSourceBundle} from '@slopboy/cartridge/isolated-builder';
 import {
-  runIsolatedPrivateSourceBuild,
-  verifyPrivateSourceBundle,
-} from '@slopboy/cartridge/isolated-builder';
+  PrivateSourceBuildProviderError,
+  runPrivateSourceBuild,
+} from '@/server/private-source-build';
 import {PRIVATE_SOURCE_TEMPLATE} from '@slopboy/cartridge/private-source-template';
 import {currentSubject} from '@/lib/auth/server';
 import {privateHeaders} from '@/server/private-source-request';
@@ -70,7 +71,7 @@ export async function GET(
     const row = rows[0];
     if (!row) return json({error: 'NOT_FOUND'}, 404);
 
-    const built = await runIsolatedPrivateSourceBuild({
+    const built = await runPrivateSourceBuild({
       engine: PRIVATE_SOURCE_TEMPLATE.id,
       version: PRIVATE_SOURCE_TEMPLATE.version,
       language: row.language,
@@ -123,7 +124,13 @@ export async function GET(
       title: row.title,
       bundle: built.bundle,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof PrivateSourceBuildProviderError) {
+      return json({
+        error: error.code === 'BUSY' ? 'BUILD_PROVIDER_BUSY' : 'BUILD_PROVIDER_UNAVAILABLE',
+        ...(error.retryAfterSeconds ? {retryAfterSeconds: error.retryAfterSeconds} : {}),
+      }, error.status);
+    }
     return json({error: 'DATABASE_UNAVAILABLE'}, 503);
   }
 }
