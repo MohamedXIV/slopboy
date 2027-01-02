@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';
 import {isGameUuid} from '@slopboy/catalog';
 import type {inspectPrivateSource} from '@slopboy/cartridge';
+import {PRIVATE_SOURCE_TEMPLATE} from '@slopboy/cartridge/private-source-template';
 import {PrivateSourceBuildProviderError,runPrivateSourceBuild} from './private-source-build';
 import {currentSubject} from '../lib/auth/server';
 import {sameOriginMutation} from '../lib/auth/auth-contract';
@@ -34,7 +35,8 @@ export async function submitPrivateSource(request: Request, gameId: string | nul
     return response({error: 'INVALID_INPUT'}, 400);
   const metadata = gameId === null ? parseGameMetadata(input.metadata) : null;
   if (gameId === null && !metadata) return response({error: 'INVALID_METADATA'}, 400);
-  if (input.intent === 'save' && (typeof input.submission !== 'string' || !isGameUuid(input.submission)))
+  const submission = input.submission;
+  if (input.intent === 'save' && (typeof submission !== 'string' || !isGameUuid(submission)))
     return response({error: 'INVALID_SUBMISSION'}, 400);
 
   const submitted = input.content as {
@@ -72,9 +74,13 @@ export async function submitPrivateSource(request: Request, gameId: string | nul
     source: submitted.source,
     language: submitted.language,
     manifest: {
-      schemaVersion: built.bundle.schemaVersion,
-      engine: built.bundle.engine,
-      deviceProfile: built.bundle.deviceProfile,
+      schemaVersion: 1,
+      engine: {
+        id: PRIVATE_SOURCE_TEMPLATE.id,
+        version: PRIVATE_SOURCE_TEMPLATE.version,
+        adapterProtocol: PRIVATE_SOURCE_TEMPLATE.adapterProtocol,
+      },
+      deviceProfile: PRIVATE_SOURCE_TEMPLATE.deviceProfile,
       entrypoint: built.bundle.entrypoint,
       assets: [],
     },
@@ -83,7 +89,7 @@ export async function submitPrivateSource(request: Request, gameId: string | nul
   if (input.intent === 'validate')
     return response({status: 'validated', bundleDigest: built.bundle.bundleDigest});
   const saved = await saveValidatedPrivateSource({
-    actor, gameId, submission: input.submission, metadata, content,
+    actor, gameId, submission: submission as string, metadata, content,
   }, executePrivateSourceSave);
   return response(saved.data, saved.status);
 }
