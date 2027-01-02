@@ -87,14 +87,12 @@ test('private build Function caps active compiler workers per isolate', async ()
   });
 
   const admitted = Array.from({length: 4}, () => handler.fetch(request(auth)));
-  const allStarted = await Promise.race([
-    (async () => {
-      while (started < 4) await new Promise(resolve => setImmediate(resolve));
-      return true;
-    })(),
-    new Promise<boolean>(resolve => setTimeout(() => resolve(false), 50)),
-  ]);
-  assert.equal(allStarted, true, 'all four admitted workers should start before the concurrency assertion');
+  let readinessTicks = 0;
+  while (started < 4 && readinessTicks < 50) {
+    readinessTicks += 1;
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(started, 4, 'all four admitted workers should start before the concurrency assertion');
 
   const rejected = await handler.fetch(request(auth));
   assert.equal(rejected.status, 429);
