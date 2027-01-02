@@ -1,3 +1,5 @@
+import {PRIVATE_SOURCE_TEMPLATE} from '@slopboy/cartridge/private-source-template';
+import {createHash} from 'node:crypto';
 import {
   runIsolatedPrivateSourceBuild,
   verifyPrivateSourceBundle,
@@ -128,8 +130,8 @@ function validateBuildInput(value: unknown): PrivateSourceBuildInput {
   const input = value as Record<string, unknown>;
   if (
     Object.keys(input).some(key => !['engine', 'version', 'language', 'source'].includes(key)) ||
-    typeof input.engine !== 'string' ||
-    typeof input.version !== 'string' ||
+    input.engine !== PRIVATE_SOURCE_TEMPLATE.id ||
+    input.version !== PRIVATE_SOURCE_TEMPLATE.version ||
     (input.language !== 'typescript' && input.language !== 'javascript') ||
     typeof input.source !== 'string' ||
     input.source.length === 0 ||
@@ -186,7 +188,7 @@ async function readBoundedResponse(response: Response): Promise<Uint8Array> {
   return output;
 }
 
-function normalizeBuildResult(value: unknown): IsolatedBuildJobResult | null {
+function normalizeBuildResult(value: unknown, input: PrivateSourceBuildInput): IsolatedBuildJobResult | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const result = value as Record<string, unknown>;
   if (result.status !== 'ready' && result.status !== 'failed') return null;
@@ -219,7 +221,18 @@ function normalizeBuildResult(value: unknown): IsolatedBuildJobResult | null {
   if (result.status === 'ready') {
     if (!result.bundle || typeof result.bundle !== 'object' || Array.isArray(result.bundle)) return null;
     const bundle = result.bundle as PrivateSourceBundle;
-    if (!verifyPrivateSourceBundle(bundle)) return null;
+    const expectedSourceDigest = createHash('sha256')
+      .update(input.source.replace(/\\r\\n?/g, '\\n'), 'utf8')
+      .digest('hex');
+    if (
+      !verifyPrivateSourceBundle(bundle) ||
+      bundle.sourceDigest !== expectedSourceDigest ||
+      bundle.engine.id !== input.engine ||
+      bundle.engine.version !== input.version ||
+      bundle.engine.adapterProtocol !== PRIVATE_SOURCE_TEMPLATE.adapterProtocol ||
+      bundle.deviceProfile !== PRIVATE_SOURCE_TEMPLATE.deviceProfile ||
+      bundle.entrypoint !== (input.language === 'typescript' ? 'src/game.ts' : 'src/game.js')
+    ) return null;
     return {
       status: 'ready',
       state: 'ready',
@@ -336,7 +349,7 @@ export async function runPrivateSourceBuild(
       throw providerError('INVALID_RESPONSE', 502, 'Private source build provider returned invalid JSON.');
     }
 
-    const result = normalizeBuildResult(parsed);
+    const result = normalizeBuildResult(parsed, input);
     if (!result || response.status !== expectedHttpStatus(result)) {
       throw providerError('INVALID_RESPONSE', 502, 'Private source build provider returned an unverifiable build result.');
     }
