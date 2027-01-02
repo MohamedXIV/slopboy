@@ -238,12 +238,15 @@ function normalizeBuildResult(value: unknown): IsolatedBuildJobResult | null {
         const candidate = item && typeof item === 'object'
           ? item as Record<string, unknown>
           : {};
-        const diagnostic: BuildDiagnostic = {
+        return {
           message: typeof candidate.message === 'string' ? candidate.message.slice(0, 240) : 'Build failed.',
-        };
-        if (Number.isInteger(candidate.line) && Number(candidate.line) > 0) diagnostic.line = Number(candidate.line);
-        if (Number.isInteger(candidate.column) && Number(candidate.column) > 0) diagnostic.column = Number(candidate.column);
-        return diagnostic;
+          ...(typeof candidate.line === 'number' && Number.isInteger(candidate.line) && candidate.line > 0
+            ? {line: candidate.line}
+            : {}),
+          ...(typeof candidate.column === 'number' && Number.isInteger(candidate.column) && candidate.column > 0
+            ? {column: candidate.column}
+            : {}),
+        } satisfies BuildDiagnostic;
       })
     : [];
 
