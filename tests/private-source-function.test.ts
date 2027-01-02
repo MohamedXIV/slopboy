@@ -82,7 +82,7 @@ test('private build Function caps active compiler workers per isolate', async ()
     runWorker: async () => {
       started += 1;
       await gate;
-      return {status: 'ready', state: 'ready', transitions: [], durationMs: 1};
+      return {status: 'ready', state: 'ready', bundle: {format: 'test-bundle'}, transitions: [], durationMs: 1};
     },
   });
 
