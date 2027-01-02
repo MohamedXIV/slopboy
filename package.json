@@ -44,7 +44,8 @@
     "security:kaplay-spike": "node --experimental-strip-types tools/kaplay-browser-smoke.ts",
     "security:kaplay-host": "node --experimental-strip-types tools/kaplay-host-browser-smoke.ts",
     "security:kaplay-hostile": "node --experimental-strip-types tools/kaplay-hostile-browser-smoke.ts",
-    "template:cli": "node --experimental-strip-types tools/template-cli.ts"
+    "template:cli": "node --experimental-strip-types tools/template-cli.ts",
+    "private-source-build:package": "node --experimental-strip-types tools/build-private-source-function.ts"
   },
   "devDependencies": {
     "@neon/oauth": "0.3.0",
