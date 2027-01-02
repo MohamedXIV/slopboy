@@ -96,8 +96,11 @@ test('private source provider sends only compiler input over HTTPS with the serv
 });
 
 test('private source provider rejects a remote bundle whose deterministic digest was changed', async () => {
-  const resultPayload = readyResult();
-  resultPayload.bundle.bundleDigest = '0'.repeat(64);
+  const payload = readyResult();
+  const resultPayload = {
+    ...payload,
+    bundle: {...payload.bundle, bundleDigest: '0'.repeat(64)},
+  };
   const fetchImpl: typeof fetch = async () => Response.json(resultPayload, {status: 200});
 
   await assert.rejects(
