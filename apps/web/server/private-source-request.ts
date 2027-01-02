@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';
 import {isGameUuid} from '@slopboy/catalog';
 import {inspectPrivateSource} from '@slopboy/cartridge';
-import {buildPrivateSourceBundle} from '@slopboy/cartridge/isolated-builder';
+import {PrivateSourceBuildProviderError,runPrivateSourceBuild} from './private-source-build';
 import {currentSubject} from '../lib/auth/server';
 import {sameOriginMutation} from '../lib/auth/auth-contract';
 import {readBoundedJson} from './bounded-json';
@@ -34,9 +34,27 @@ export async function submitPrivateSource(request: Request, gameId: string | nul
   if (gameId === null && !metadata) return response({error: 'INVALID_METADATA'}, 400);
   const content = inspectPrivateSource(input.content);
   if (!content.ok) return response({error: 'REJECTED_BY_VALIDATION', diagnostics: content.diagnostics}, 422);
-  const built = buildPrivateSourceBundle(input.content);
-  if (built.status !== 'ready')
-    return response({error: 'REJECTED_BY_VALIDATION', code: built.code, diagnostics: built.diagnostics}, 422);
+  let built;
+  try {
+    built = await runPrivateSourceBuild({
+      engine: content.manifest.engine.id,
+      version: content.manifest.engine.version,
+      language: content.language,
+      source: content.source,
+    });
+  } catch (error) {
+    if (error instanceof PrivateSourceBuildProviderError) {
+      return response({
+        error: error.code === 'BUSY' ? 'BUILD_PROVIDER_BUSY' : 'BUILD_PROVIDER_UNAVAILABLE',
+        ...(error.retryAfterSeconds ? {retryAfterSeconds: error.retryAfterSeconds} : {}),
+      }, error.status);
+    }
+    return response({error: 'BUILD_PROVIDER_UNAVAILABLE'}, 503);
+  }
+  if (built.status !== 'ready') {
+    const status = built.code === 'TIMEOUT' ? 504 : built.code === 'CRASH' ? 500 : 422;
+    return response({error: 'REJECTED_BY_VALIDATION', code: built.code, diagnostics: built.diagnostics}, status);
+  }
   if (input.intent === 'validate')
     return response({status: 'validated', bundleDigest: built.bundle.bundleDigest});
   if (typeof input.submission !== 'string' || !isGameUuid(input.submission))
