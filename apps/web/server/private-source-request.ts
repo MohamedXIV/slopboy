@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';
 import {isGameUuid} from '@slopboy/catalog';
-import {inspectPrivateSource} from '@slopboy/cartridge';
+import type {inspectPrivateSource} from '@slopboy/cartridge';
 import {PrivateSourceBuildProviderError,runPrivateSourceBuild} from './private-source-build';
 import {currentSubject} from '../lib/auth/server';
 import {sameOriginMutation} from '../lib/auth/auth-contract';
@@ -8,6 +8,8 @@ import {readBoundedJson} from './bounded-json';
 import {parseGameMetadata} from './game-management-contract';
 import {saveValidatedPrivateSource} from './private-source-save';
 import {executePrivateSourceSave} from './private-source-db';
+
+type InspectedPrivateSource = Extract<ReturnType<typeof inspectPrivateSource>, {ok: true}>;
 
 export const privateHeaders = {'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'};
 const response = (data: object, status = 200) => NextResponse.json(data, {status, headers: privateHeaders});
@@ -32,20 +34,27 @@ export async function submitPrivateSource(request: Request, gameId: string | nul
     return response({error: 'INVALID_INPUT'}, 400);
   const metadata = gameId === null ? parseGameMetadata(input.metadata) : null;
   if (gameId === null && !metadata) return response({error: 'INVALID_METADATA'}, 400);
-  const content = inspectPrivateSource(input.content);
-  if (!content.ok) return response({error: 'REJECTED_BY_VALIDATION', diagnostics: content.diagnostics}, 422);
+  if (input.intent === 'save' && (typeof input.submission !== 'string' || !isGameUuid(input.submission)))
+    return response({error: 'INVALID_SUBMISSION'}, 400);
+
+  const submitted = input.content as {
+    readonly engine: string;
+    readonly version: string;
+    readonly language: 'typescript' | 'javascript';
+    readonly source: string;
+  };
   let built;
   try {
-    built = await runPrivateSourceBuild({
-      engine: content.manifest.engine.id,
-      version: content.manifest.engine.version,
-      language: content.language,
-      source: content.source,
-    });
+    built = await runPrivateSourceBuild(submitted);
   } catch (error) {
     if (error instanceof PrivateSourceBuildProviderError) {
+      const errorCode = error.code === 'BUSY'
+        ? 'BUILD_PROVIDER_BUSY'
+        : error.code === 'INVALID_INPUT'
+          ? 'INVALID_INPUT'
+          : 'BUILD_PROVIDER_UNAVAILABLE';
       return response({
-        error: error.code === 'BUSY' ? 'BUILD_PROVIDER_BUSY' : 'BUILD_PROVIDER_UNAVAILABLE',
+        error: errorCode,
         ...(error.retryAfterSeconds ? {retryAfterSeconds: error.retryAfterSeconds} : {}),
       }, error.status);
     }
@@ -55,11 +64,24 @@ export async function submitPrivateSource(request: Request, gameId: string | nul
     const status = built.code === 'TIMEOUT' ? 504 : built.code === 'CRASH' ? 500 : 422;
     return response({error: 'REJECTED_BY_VALIDATION', code: built.code, diagnostics: built.diagnostics}, status);
   }
+
+  // The remote worker has validated and transpiled this exact source. Rebuild the
+  // persisted manifest from its verified bundle so the legacy fingerprint shape stays stable.
+  const content: InspectedPrivateSource = {
+    ok: true,
+    source: submitted.source,
+    language: submitted.language,
+    manifest: {
+      schemaVersion: built.bundle.schemaVersion,
+      engine: built.bundle.engine,
+      deviceProfile: built.bundle.deviceProfile,
+      entrypoint: built.bundle.entrypoint,
+      assets: [],
+    },
+  };
+
   if (input.intent === 'validate')
     return response({status: 'validated', bundleDigest: built.bundle.bundleDigest});
-  if (typeof input.submission !== 'string' || !isGameUuid(input.submission))
-    return response({error: 'INVALID_SUBMISSION'}, 400);
-
   const saved = await saveValidatedPrivateSource({
     actor, gameId, submission: input.submission, metadata, content,
   }, executePrivateSourceSave);
