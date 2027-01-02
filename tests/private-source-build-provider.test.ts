@@ -110,6 +110,20 @@ test('private source provider rejects a remote bundle whose deterministic digest
   );
 });
 
+test('private source provider rejects a valid bundle compiled from a different source', async () => {
+  const differentSource = {...INPUT, source: INPUT.source + '\n// a different submitted source'};
+  const differentBuild = buildPrivateSourceBundle(differentSource);
+  if (differentBuild.status !== 'ready') throw new Error('Expected alternate test bundle to be valid');
+  const payload = {...readyResult(), bundle: differentBuild.bundle};
+  const fetchImpl: typeof fetch = async () => Response.json(payload, {status: 200});
+
+  await assert.rejects(
+    runPrivateSourceBuild(INPUT, {env: productionEnv, fetchImpl}),
+    (error: unknown) => error instanceof PrivateSourceBuildProviderError &&
+      error.code === 'INVALID_RESPONSE' && error.status === 502,
+  );
+});
+
 test('private source provider maps isolate admission responses to a bounded retryable error', async () => {
   const fetchImpl: typeof fetch = async () => new Response(
     JSON.stringify({error: 'BUILDER_BUSY'}),
