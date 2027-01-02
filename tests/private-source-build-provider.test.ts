@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildPrivateSourceBundle,
-  PRIVATE_SOURCE_TEMPLATE,
 } from '../packages/cartridge/src/isolated-builder.ts';
+import {PRIVATE_SOURCE_TEMPLATE} from '../packages/cartridge/src/private-source-template.ts';
 import {
   PrivateSourceBuildProviderError,
   runPrivateSourceBuild,
