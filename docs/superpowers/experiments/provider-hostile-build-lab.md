@@ -10,10 +10,11 @@ This experiment extends the provider comparison from an environment probe to Slo
 - The child worker prints only status, failure code, content digests, timings, and memory measurements. It never prints source text or diagnostic strings.
 - The test starts a fresh Node child for each source fixture with `--max-old-space-size=192` and a 7-second parent timeout. This is a lab harness, not a claim that the current production preview route already uses this exact worker process.
 - A separate hanging child is terminated by the parent after a 350ms timeout.
+- A detached-grandchild fixture demonstrates that timing out the immediate child does **not** necessarily terminate its descendants. The lab explicitly kills the detached process group in cleanup; no orphan is intentionally left behind.
 
-## Fixtures
+## Fixtures and observations
 
-| Fixture | Expected / observed result |
+| Fixture | Observed result |
 |---|---|
 | Valid KAPLAY source | `ready` |
 | Top-level throw sentinel | `ready`; code was not executed |
@@ -23,9 +24,12 @@ This experiment extends the provider comparison from an environment probe to Slo
 | Forbidden `fetch()` | `failed`, static validation |
 | Source over 65,536 bytes | `failed`, input bound |
 | Identical valid input repeated | Same bundle digest |
-| Hanging child | Parent timeout terminates child |
+| Hanging child | Parent timeout terminates direct child |
+| Detached grandchild | Survives direct-parent timeout; process-group cleanup required |
 
 The deep-AST fixture exposed a useful distinction: calling `buildPrivateSourceBundle` directly in a child initially caused that child to exit non-zero. The route-level `runIsolatedPrivateSourceBuild` wrapper caught the thrown exception and returned a normal `failed / CRASH` result with `queued -> building -> failed` transitions. This does not eliminate the need for an OS-level parent supervisor: a `Promise.race` timeout cannot interrupt synchronous CPU-bound work already executing on the same event loop.
+
+The process-tree probe ran on the Vercel Sandbox: `spawnSync` timed out its immediate parent after 400ms with `SIGTERM`; the detached grandchild was still alive afterward. The lab then killed its process group with `SIGKILL`. A timeout API must not be assumed to clean an entire process tree.
 
 ## Vercel Sandbox result
 
@@ -54,13 +58,17 @@ Deterministic digests from the Vercel run:
 - Wide AST bundle: `4a9e5e7d2a791eb7db7611a45056216cfc6e820d6b0682b9f1c5229cdf5319f2`
 - Maximum-size bundle: `014c37f3a47a4f9e57a7b02c29baca57ac5594c9111431ba1f57cadbb023596e`
 
-The full Slopboy test suite also passed inside this deny-network Sandbox: 346 tests, 345 passed, 0 failed, 1 skipped. `npm run typecheck` passed after tightening the test-harness types. The focused hostile-build test passed as well.
+After adding the process-tree fixture, the focused lab passed 3/3 tests. The full Slopboy suite passed inside this deny-network Sandbox: 347 tests, 346 passed, 0 failed, 1 skipped. `npm run typecheck` passed.
 
 ## GitHub Actions result
 
-Pending the run triggered by this experiment commit. The same test is included in the existing `npm test` step; its provider label is inferred from `GITHUB_ACTIONS`. Record the exact run and digest comparison here after CI completes.
+The first run that included the new test file failed before executing it. The transfer from the Sandbox had been truncated by the connector response limit: the GitHub file was 2,014 characters while the source file was 6,530 characters at that commit. The runner correctly reported a TypeScript syntax error at end-of-file. This was a file-transfer error in the experiment handoff, not a provider runtime failure. The test is being re-uploaded in verified chunks; the corrected file is 8,362 bytes with SHA-256:
 
-The previous P0 workflow run (before these hostile-build fixtures were added) passed unit tests, browser isolation regression, Creator Kit round-trip, creator-preview browser smoke, typecheck, lint, production build and runtime/auth route smoke. It failed later in the unrelated `security:v2-browser` step with `Database-backed library contains duplicate cartridge entries`. That failure is kept separate from this provider lab.
+`138ebd8e13fd26d7c2bddc11b164bf28bd6fbf4c57c1ea4b64f23d8cbda72145`
+
+The earlier environment-only GitHub runner probe (Node v22.24.0 on Ubuntu 26.04) reported 4 available CPUs, approximately 15.6 GiB host memory, outbound HTTP 200, no cgroup memory/CPU/PID files visible to that process, and no GitHub/Actions token variables in the constrained child environment used by the probe. This probe was separate from the newly added compiler fixtures; record the fresh CI result and exact digest comparison after the corrected run completes.
+
+A separate earlier P0 workflow run passed unit tests, browser isolation regression, Creator Kit round-trip, creator-preview browser smoke, typecheck, lint, production build, and runtime/auth route smoke, then failed in the unrelated `security:v2-browser` step with `Database-backed library contains duplicate cartridge entries`. Keep that application regression separate from this provider comparison.
 
 ## Interpretation and remaining gaps
 
@@ -68,7 +76,8 @@ This proves only the behavior of the tested code, runtime version, fixture set, 
 
 Not yet tested:
 - provider-side CPU hard limits and process-count ceilings;
-- process-tree termination under a fork bomb or detached descendants;
+- memory exhaustion behavior at the Sandbox boundary;
+- process-tree termination guarantees from the provider's own timeout/stop APIs;
 - concurrent admission, per-owner quotas, and back-pressure;
 - cache key correctness, owner isolation, and concurrent build deduplication;
 - provider quota exhaustion and retry behavior;
