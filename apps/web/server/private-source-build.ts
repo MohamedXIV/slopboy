@@ -222,7 +222,7 @@ function normalizeBuildResult(value: unknown, input: PrivateSourceBuildInput): I
     if (!result.bundle || typeof result.bundle !== 'object' || Array.isArray(result.bundle)) return null;
     const bundle = result.bundle as PrivateSourceBundle;
     const expectedSourceDigest = createHash('sha256')
-      .update(input.source.replace(/\\r\\n?/g, '\\n'), 'utf8')
+      .update(input.source.replace(/\r\n?/g, '\n'), 'utf8')
       .digest('hex');
     if (
       !verifyPrivateSourceBundle(bundle) ||
