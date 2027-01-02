@@ -42,8 +42,8 @@ test('manual private-source validation uses only the inspected compiler fields a
   assert.doesNotMatch(route, /inspectPrivateSource\s*\(/);
   assert.doesNotMatch(route, /buildPrivateSourceBundle/);
   assert.match(route, /manifest:\s*\{/);
-  assert.match(route, /engine:\s*built\.bundle\.engine/);
-  assert.match(route, /deviceProfile:\s*built\.bundle\.deviceProfile/);
+  assert.match(route, /engine:\s*\{/);\n  assert.match(route, /id:\s*PRIVATE_SOURCE_TEMPLATE\.id/);\n  assert.match(route, /version:\s*PRIVATE_SOURCE_TEMPLATE\.version/);
+  assert.match(route, /deviceProfile:\s*PRIVATE_SOURCE_TEMPLATE\.deviceProfile/);
   assert.match(route, /entrypoint:\s*built\.bundle\.entrypoint/);
   assert.ok(route.includes('PrivateSourceBuildProviderError'));
   assert.ok(route.includes('executePrivateSourceSave'));
