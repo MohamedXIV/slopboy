@@ -12,7 +12,7 @@ test('private preview build authenticates and verifies ownership before calling 
   );
 
   const auth = route.indexOf('const actor = await currentSubject()');
-  const ownerQuery = route.indexOf('READ_LATEST_OWNED_SOURCE_SQL');
+  const ownerQuery = route.indexOf('await sql.query(READ_LATEST_OWNED_SOURCE_SQL');
   const providerCall = route.indexOf('await runPrivateSourceBuild({');
   assert.ok(auth >= 0 && ownerQuery > auth && providerCall > ownerQuery);
   assert.ok(route.includes('!actor.emailVerified'));
