@@ -147,14 +147,18 @@ function sanitizeResult(value) {
   };
 }
 
-function failedWorkerResult(code, started, message) {
+function failedWorkerResult(code, started, message, workerStarted = false) {
   const ended = Date.now();
   return {
     status: 'failed',
     state: 'failed',
     code,
     diagnostics: [{message}],
-    transitions: [{state: 'queued', at: started}, {state: 'failed', at: ended}],
+    transitions: [
+      {state: 'queued', at: started},
+      ...(workerStarted ? [{state: 'building', at: started}] : []),
+      {state: 'failed', at: ended},
+    ],
     durationMs: ended - started,
   };
 }
@@ -229,11 +233,11 @@ function runBuildWorker(input) {
           ? 'Build worker exceeded its wall-clock limit.'
           : code === 'OUTPUT_LIMIT'
             ? 'Build worker output exceeded its limit.'
-            : 'Build worker was terminated.'));
+            : 'Build worker was terminated.', true));
         return;
       }
       if (exitCode !== 0 || outputBytes === 0) {
-        finish(failedWorkerResult('CRASH', started, 'Build worker exited unexpectedly.'));
+        finish(failedWorkerResult('CRASH', started, 'Build worker exited unexpectedly.', true));
         return;
       }
 
@@ -245,7 +249,7 @@ function runBuildWorker(input) {
       }
       const result = sanitizeResult(parsed);
       if (!result) {
-        finish(failedWorkerResult('CRASH', started, 'Build worker returned an invalid result.'));
+        finish(failedWorkerResult('CRASH', started, 'Build worker returned an invalid result.', true));
         return;
       }
       finish(result);
