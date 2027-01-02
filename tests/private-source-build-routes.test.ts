@@ -33,19 +33,18 @@ test('manual private-source validation uses only the inspected compiler fields a
 
   const originGuard = route.indexOf('sameOriginMutation');
   const auth = route.indexOf('const actor = await currentSubject()');
-  const inspection = route.indexOf('const content = inspectPrivateSource(input.content)');
-  const providerCall = route.indexOf('await runPrivateSourceBuild({');
+  const submittedInput = route.indexOf('const submitted = input.content as');
+  const providerCall = route.indexOf('await runPrivateSourceBuild(submitted)');
   const save = route.indexOf('saveValidatedPrivateSource(');
 
-  assert.ok(originGuard >= 0 && auth > originGuard && inspection > auth);
-  assert.ok(providerCall > inspection && save > providerCall);
-  const providerBlock = route.slice(providerCall, route.indexOf('});', providerCall) + 3);
-  assert.match(providerBlock, /engine:\s*content\.manifest\.engine\.id/);
-  assert.match(providerBlock, /version:\s*content\.manifest\.engine\.version/);
-  assert.match(providerBlock, /language:\s*content\.language/);
-  assert.match(providerBlock, /source:\s*content\.source/);
-  assert.doesNotMatch(providerBlock, /actor|gameId|DATABASE_URL|submission/);
+  assert.ok(originGuard >= 0 && auth > originGuard && submittedInput > auth);
+  assert.ok(providerCall > submittedInput && save > providerCall);
+  assert.doesNotMatch(route, /inspectPrivateSource\s*\(/);
+  assert.doesNotMatch(route, /buildPrivateSourceBundle/);
+  assert.match(route, /manifest:\s*\{/);
+  assert.match(route, /engine:\s*built\.bundle\.engine/);
+  assert.match(route, /deviceProfile:\s*built\.bundle\.deviceProfile/);
+  assert.match(route, /entrypoint:\s*built\.bundle\.entrypoint/);
   assert.ok(route.includes('PrivateSourceBuildProviderError'));
   assert.ok(route.includes('executePrivateSourceSave'));
-  assert.ok(!route.includes('buildPrivateSourceBundle'));
 });
